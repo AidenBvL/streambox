@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080, user-scalable=no">
+<title>StreamBox</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="$WEBAPIS/webapis/webapis.js"></script>
+<script src="js/android-shim.js"></script>
+</head>
+<body>
+<object id="av-player" type="application/avplayer"></object>
+<video id="html-player"></video>
+<div id="diag"></div>
+<div id="diag-cross"></div>
+
+<div id="app">
+
+  <!-- ===== Instellen ===== -->
+  <div id="screen-setup" class="screen">
+    <div class="setup-box">
+      <div class="brand big">Stream<span>Box</span></div>
+      <p class="sub">Koppel je IPTV-bron  ·  v1.2.0</p>
+      <div class="mode-row">
+        <div class="btn mode f" data-mode="xtream">Xtream Codes</div>
+        <div class="btn mode f" data-mode="m3u">M3U-link</div>
+      </div>
+      <div id="fields-xtream">
+        <label>Server (bijv. http://provider.com:8080)</label>
+        <input class="f" id="in-server" type="text" autocomplete="off">
+        <label>Gebruikersnaam</label>
+        <input class="f" id="in-user" type="text" autocomplete="off">
+        <label>Wachtwoord</label>
+        <input class="f" id="in-pass" type="password" autocomplete="off">
+      </div>
+      <div id="fields-m3u">
+        <label>M3U-playlist URL</label>
+        <input class="f" id="in-m3u" type="text" autocomplete="off">
+      </div>
+      <div class="btn primary f" id="btn-connect">Verbinden</div>
+      <div id="setup-error"></div>
+    </div>
+  </div>
+
+  <!-- ===== Bladeren ===== -->
+  <div id="screen-browse" class="screen">
+    <header>
+      <div class="brand">Stream<span>Box</span></div>
+      <nav id="tabs">
+        <div class="tab">Live TV</div>
+        <div class="tab">TV-gids</div>
+        <div class="tab">Films</div>
+        <div class="tab">Series</div>
+        <div class="tab">Instellingen</div>
+      </nav>
+      <div id="clock"></div>
+    </header>
+    <div class="body">
+      <aside id="cats"></aside>
+      <main id="content">
+        <div id="searchbar">
+          <span class="sicon">🔍</span>
+          <input id="in-search" type="text" autocomplete="off" placeholder="Zoek op naam…">
+          <span id="search-count"></span>
+        </div>
+        <div id="grid"></div>
+        <div id="guide"></div>
+        <div id="settings"></div>
+        <div id="empty"></div>
+      </main>
+    </div>
+    <footer id="footer">
+      <div id="epg"></div>
+      <div id="hint"></div>
+    </footer>
+  </div>
+
+  <!-- ===== Serie-detail ===== -->
+  <div id="screen-series" class="screen">
+    <div id="series-bg"></div>
+    <div class="series-wrap">
+      <div class="series-head">
+        <img id="series-cover" alt="">
+        <div>
+          <h1 id="series-title"></h1>
+          <div id="series-meta"></div>
+          <p id="series-plot"></p>
+        </div>
+      </div>
+      <div id="seasons"></div>
+      <div id="episodes"></div>
+    </div>
+  </div>
+
+  <!-- ===== Speler-overlay ===== -->
+  <div id="screen-player" class="screen">
+    <div id="subs" class="size-1"></div>
+    <div id="osd">
+      <div id="osd-top">
+        <div class="osd-titles">
+          <div id="osd-title"></div>
+          <div id="osd-sub"></div>
+        </div>
+        <div id="osd-clock"></div>
+      </div>
+      <div id="osd-bottom">
+        <div id="osd-bar"><div id="osd-fill"></div></div>
+        <div id="osd-times"><span id="osd-cur"></span><span id="osd-state"></span><span id="osd-dur"></span></div>
+        <div id="osd-controls"></div>
+        <div id="osd-hint"></div>
+      </div>
+    </div>
+    <div id="panel" class="hidden">
+      <div id="panel-title"></div>
+      <div id="panel-items"></div>
+      <div id="panel-note"></div>
+    </div>
+    <div id="chlist" class="hidden">
+      <div class="chlist-title">Zenderlijst</div>
+      <div id="chlist-items"></div>
+      <div class="chlist-hint">▲▼ kiezen · OK kijken · TERUG sluiten</div>
+    </div>
+    <div id="next-ep" class="hidden">
+      <div class="next-small">Volgende aflevering</div>
+      <div id="next-label"></div>
+      <div id="next-count"></div>
+      <div id="next-btns"><div class="btn">Nu afspelen</div><div class="btn">Stoppen</div></div>
+    </div>
+    <div id="buffering" class="hidden"><div class="spinner"></div></div>
+  </div>
+
+  <div id="dialog" class="hidden">
+    <div class="dialog-box">
+      <div id="dialog-title"></div>
+      <div id="dialog-text"></div>
+      <div id="dialog-btns"></div>
+    </div>
+  </div>
+
+  <div id="loader" class="hidden"><div class="spinner"></div><div id="loader-text"></div></div>
+  <div id="toast"></div>
+</div>
+
+<script src="js/storage.js"></script>
+<script src="js/keys.js"></script>
+<script src="js/api.js"></script>
+<script src="js/player.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
