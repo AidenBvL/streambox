@@ -1,0 +1,45 @@
+name: Android TV APK bouwen
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: APK bouwen
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Hernoemen
+        run: cp android/app/build/outputs/apk/release/app-release.apk StreamBox.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamBox-apk
+          path: StreamBox.apk
+
+  samsung:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Samsung .wgt inpakken
+        working-directory: tizen
+        run: zip -r -X ../StreamBox.wgt config.xml index.html icon.png css js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamBox-wgt
+          path: StreamBox.wgt
