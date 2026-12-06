@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Project-zip uitpakken (als die is geupload)
+        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; echo uitgepakt; fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -31,6 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Project-zip uitpakken (als die is geupload)
+        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; echo uitgepakt; fi
       - name: Samsung .wgt inpakken
         working-directory: tizen
         run: zip -r -X ../StreamBox.wgt config.xml index.html icon.png css js
@@ -43,6 +47,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Project-zip uitpakken (als die is geupload)
+        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; echo uitgepakt; fi
       - name: Web-bestanden samenvoegen
         run: bash ios/prepare.sh
       - name: Xcode-project maken (XcodeGen)
