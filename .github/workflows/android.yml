@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Project-zip uitpakken (als die is geupload)
-        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; echo uitgepakt; fi
+      - name: Project-zip uitpakken
+        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -33,8 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Project-zip uitpakken (als die is geupload)
-        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; echo uitgepakt; fi
+      - name: Project-zip uitpakken
+        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; fi
       - name: Samsung .wgt inpakken
         working-directory: tizen
         run: zip -r -X ../StreamBox.wgt config.xml index.html icon.png css js
@@ -47,18 +47,19 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Project-zip uitpakken (als die is geupload)
-        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; echo uitgepakt; fi
+      - name: Project-zip uitpakken
+        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; fi
       - name: Web-bestanden samenvoegen
         run: bash ios/prepare.sh
-      - name: Xcode-project maken (XcodeGen)
+      - name: Xcode-project maken + VLC
         run: |
           brew install xcodegen
-          cd ios && xcodegen generate
-      - name: Bouwen (zonder ondertekening)
+          which pod || sudo gem install cocoapods
+          cd ios && xcodegen generate && pod install --repo-update
+      - name: Bouwen
         run: |
           cd ios
-          xcodebuild -project StreamBox.xcodeproj -scheme StreamBox -configuration Release \
+          xcodebuild -workspace StreamBox.xcworkspace -scheme StreamBox -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
       - name: IPA inpakken
