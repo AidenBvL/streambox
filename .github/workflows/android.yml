@@ -1,4 +1,4 @@
-name: Android TV APK bouwen
+name: StreamBox bouwen (Android, Samsung, iPhone)
 
 on:
   push:
@@ -10,23 +10,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-
       - name: APK bouwen
         working-directory: android
         run: gradle assembleRelease --no-daemon --stacktrace
-
       - name: Hernoemen
         run: cp android/app/build/outputs/apk/release/app-release.apk StreamBox.apk
-
       - uses: actions/upload-artifact@v4
         with:
           name: StreamBox-apk
@@ -43,3 +38,30 @@ jobs:
         with:
           name: StreamBox-wgt
           path: StreamBox.wgt
+
+  ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Web-bestanden samenvoegen
+        run: bash ios/prepare.sh
+      - name: Xcode-project maken (XcodeGen)
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Bouwen (zonder ondertekening)
+        run: |
+          cd ios
+          xcodebuild -project StreamBox.xcodeproj -scheme StreamBox -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: IPA inpakken
+        run: |
+          cd ios
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/StreamBox.app Payload/
+          zip -qry ../StreamBox.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamBox-ipa
+          path: StreamBox.ipa
