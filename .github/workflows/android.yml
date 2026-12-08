@@ -43,3 +43,25 @@ jobs:
         with:
           name: StreamBox-wgt
           path: StreamBox.wgt
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Project-zip uitpakken (als die is geupload)
+        shell: bash
+        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; echo uitgepakt; fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Onderdelen downloaden
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Portable .exe bouwen
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamBox-Windows
+          path: desktop/dist/StreamBox-Portable.exe
