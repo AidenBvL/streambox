@@ -72,8 +72,8 @@ jobs:
         with:
           name: StreamBox-ipa
           path: StreamBox.ipa
-  windows:
-    runs-on: windows-latest
+windows:
+  runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - name: Project-zip uitpakken (als die is geupload)
@@ -82,15 +82,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
       - name: Onderdelen downloaden
         working-directory: desktop
         run: npm install --no-audit --no-fund
-      - name: Portable .exe bouwen
+      - name: StreamBox.exe bouwen
         working-directory: desktop
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run dist
+      - name: Hernoemen
+        shell: bash
+        run: cp desktop/src-tauri/target/release/streambox.exe StreamBox.exe
       - uses: actions/upload-artifact@v4
         with:
           name: StreamBox-Windows
-          path: desktop/dist/StreamBox-Portable.exe
+          path: StreamBox.exe
