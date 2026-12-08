@@ -72,8 +72,8 @@ jobs:
         with:
           name: StreamBox-ipa
           path: StreamBox.ipa
-windows:
-  runs-on: windows-latest
+  windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - name: Project-zip uitpakken (als die is geupload)
