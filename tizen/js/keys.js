@@ -3,7 +3,7 @@ var K = {
   LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13,
   BACK: 10009, ESC: 27, BACKSPACE: 8,
   PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412,
-  CHUP: 427, CHDOWN: 428,
+  CHUP: 427, CHDOWN: 428, GUIDE: 458,
   RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, INFO: 457,
   IME_DONE: 65376, IME_CANCEL: 65385,
   // toetsenbord-alternatieven om in de browser te testen

@@ -65,7 +65,18 @@
     (document.activeElement || document.body || document).dispatchEvent(e);
   };
 
-  // tijdens typen in een invoerveld laat Android de pijltjes/OK naar het veld zelf gaan
-  document.addEventListener('focusin', function (e) { if (e.target && e.target.tagName === 'INPUT') B.setEditing(true); });
-  document.addEventListener('focusout', function (e) { if (e.target && e.target.tagName === 'INPUT') B.setEditing(false); });
+  // Het systeemtoetsenbord van Android nooit gebruiken (de app heeft een eigen schermtoetsenbord):
+  // invoervelden alleen-lezen maken zodat ze het toetsenbord niet kunnen openen.
+  function lockInputs() {
+    var ins = document.getElementsByTagName('input');
+    for (var i = 0; i < ins.length; i++) {
+      ins[i].readOnly = true;
+      ins[i].setAttribute('inputmode', 'none');
+      ins[i].setAttribute('tabindex', '-1');
+    }
+  }
+  document.addEventListener('DOMContentLoaded', lockInputs);
+  document.addEventListener('focusin', function (e) {
+    if (e.target && e.target.tagName === 'INPUT') { e.target.blur(); }
+  });
 })();

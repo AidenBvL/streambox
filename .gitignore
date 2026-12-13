@@ -1,0 +1,9 @@
+android/app/src/main/assets/web/
+android/.gradle/
+android/build/
+android/app/build/
+ios/web/
+ios/build/
+ios/Payload/
+ios/StreamBox.xcodeproj/
+.DS_Store

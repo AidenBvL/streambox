@@ -1,4 +1,4 @@
-name: Android TV APK bouwen
+name: StreamBox bouwen (Android, Samsung, iPhone, Windows)
 
 on:
   push:
@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Project-zip uitpakken (als die is geupload)
+        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; echo uitgepakt; fi
 
       - uses: actions/setup-java@v4
         with:
@@ -36,6 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Project-zip uitpakken (als die is geupload)
+        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; echo uitgepakt; fi
       - name: Samsung .wgt inpakken
         working-directory: tizen
         run: zip -r -X ../StreamBox.wgt config.xml index.html icon.png css js
@@ -43,6 +47,42 @@ jobs:
         with:
           name: StreamBox-wgt
           path: StreamBox.wgt
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Project-zip uitpakken (als die is geupload)
+        run: if [ -f StreamBox-project.zip ]; then unzip -o -q StreamBox-project.zip -d .; echo uitgepakt; fi
+
+      - name: Web-bestanden samenvoegen
+        run: bash ios/prepare.sh
+
+      - name: Xcode-project maken (XcodeGen + CocoaPods voor VLC)
+        run: |
+          brew install xcodegen
+          which pod || sudo gem install cocoapods
+          cd ios && xcodegen generate && pod install --repo-update
+
+      - name: Bouwen (zonder ondertekening, dat doet Sideloadly)
+        run: |
+          cd ios
+          xcodebuild -workspace StreamBox.xcworkspace -scheme StreamBox -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+
+      - name: IPA inpakken
+        run: |
+          cd ios
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/StreamBox.app Payload/
+          zip -qry ../StreamBox.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamBox-ipa
+          path: StreamBox.ipa
+
   windows:
     runs-on: windows-latest
     steps:
@@ -53,15 +93,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
       - name: Onderdelen downloaden
         working-directory: desktop
         run: npm install --no-audit --no-fund
-      - name: Portable .exe bouwen
+      - name: StreamBox.exe bouwen
         working-directory: desktop
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run dist
+      - name: Hernoemen
+        shell: bash
+        run: cp desktop/src-tauri/target/release/streambox.exe StreamBox.exe
       - uses: actions/upload-artifact@v4
         with:
           name: StreamBox-Windows
-          path: desktop/dist/StreamBox-Portable.exe
+          path: StreamBox.exe

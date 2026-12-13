@@ -20,10 +20,66 @@
 
   /* ============ Helpers ============ */
   function show(name) {
+    var prevScreen = screen;
     screen = name;
-    ['setup', 'browse', 'series', 'player'].forEach(function (s) {
+    ['setup', 'browse', 'series', 'movie', 'player'].forEach(function (s) {
       $('screen-' + s).style.display = s === name ? '' : 'none';
     });
+    // zachte overgang tussen schermen (niet bij de speler: die moet doorzichtig blijven)
+    if (name !== 'player' && prevScreen !== name) {
+      var e = $('screen-' + name);
+      e.classList.remove('enter'); void e.offsetWidth; e.classList.add('enter');
+    }
+  }
+  function cleanName(n) { return String(n || '').replace(/^\s*[A-Z]{2,4}\s*[|:\-]\s*/, ''); }
+  function imgInto(box, url, onok) {
+    if (!url) return null;
+    var im = new Image();
+    im.onload = function () { im.className = 'ok'; if (onok) onok(); };
+    im.onerror = function () { if (im.parentNode) im.parentNode.removeChild(im); };
+    im.src = url;
+    box.appendChild(im);
+    return im;
+  }
+  function prettyDuration(d) {
+    if (!d) return '';
+    var m = /^(\d+):(\d+)(?::(\d+))?$/.exec(d);
+    if (m) { var mins = m[3] !== undefined ? +m[1] * 60 + +m[2] : +m[1]; return mins >= 60 ? Math.floor(mins / 60) + ' u ' + (mins % 60) + ' min' : mins + ' min'; }
+    return String(d);
+  }
+  function minutesLeft(ms) { var m = Math.max(1, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + ' u ' + (m % 60) + ' min' : m + ' min'; }
+
+  // nu-programma per zender ophalen zodra de rij in beeld komt
+  var nowCache = {};
+  var nowIO = window.IntersectionObserver ? new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      if (!en.isIntersecting) return;
+      var row = en.target;
+      nowIO.unobserve(row);
+      fillNow(row);
+    });
+  }, { rootMargin: '300px' }) : null;
+  function fillNow(row) {
+    var item = row._item;
+    if (!item || !src || cfg.mode !== 'xtream') return;
+    var c = nowCache[item.id];
+    if (c && Date.now() - c.at < 5 * 60000) { paintNow(row, c.l); return; }
+    src.shortEpg(item).then(function (l) { nowCache[item.id] = { at: Date.now(), l: l }; paintNow(row, l); }).catch(function () {});
+  }
+  function paintNow(row, l) {
+    var now = l && l[0], box = row.querySelector('.now');
+    if (!now || !box) return;
+    var left = now.end - Date.now();
+    box.innerHTML = '<b>' + escHtml(now.title) + '</b>' + (left > 0 ? '  ·  nog ' + minutesLeft(left) : '') +
+      (l[1] ? '  ·  ' + hhmm(l[1].start) + ' ' + escHtml(l[1].title) : '');
+    box.className = 'now fresh';
+    var span = now.end - now.start;
+    if (span > 0 && !row.querySelector('.nowbar')) {
+      var b = el('div', 'nowbar'), f = el('i');
+      f.style.width = Math.round(Math.min(1, Math.max(0, (Date.now() - now.start) / span)) * 100) + '%';
+      b.appendChild(f);
+      box.parentNode.appendChild(b);
+    }
   }
 
   function loading(on, text) {
@@ -83,6 +139,99 @@
     renderDialog();
   }
 
+  /* ============ Eigen schermtoetsenbord (Android TV) ============ */
+  // Op Android TV is het systeemtoetsenbord onbetrouwbaar met deze app; daarom een eigen toetsenbord.
+  var useOSK = document.documentElement.className.indexOf('android') > -1;
+  var osk = null;
+  var OSK_ROWS = [
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+    ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+    ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', '@'],
+    ['z', 'x', 'c', 'v', 'b', 'n', 'm', '.', '-', '_'],
+    [':', '/', '?', '=', '&', 'http://', '.com', ':8080'],
+    ['⇧ Hoofdletters', 'Spatie', '⌫ Wissen', 'Alles wissen', '✓ Klaar']
+  ];
+
+  function openInput(input, label, onDone) {
+    if (!useOSK) { input.focus(); return; }
+    var rows = OSK_ROWS.map(function (r) { return r.slice(); });
+    if (input.type === 'password') rows[5].splice(4, 0, '👁 Toon');
+    osk = { input: input, label: label || '', rows: rows, r: 1, c: 0, shift: false, show: false, onDone: onDone };
+    $('osk').className = '';
+    renderOsk();
+  }
+
+  function openSearchInput() {
+    openInput($('in-search'), 'Zoeken', function () {
+      runSearch();
+      if (browse.items.length) browse.zone = 'grid';
+      renderBrowse();
+    });
+  }
+
+  function oskText(k) {
+    if (k.length === 1 && osk.shift) return k.toUpperCase();
+    return k;
+  }
+
+  function renderOsk() {
+    var v = osk.input.value || '';
+    var shown = osk.input.type === 'password' && !osk.show ? v.replace(/./g, '•') : v;
+    $('osk-label').textContent = osk.label;
+    $('osk-value').textContent = shown;
+    var html = '';
+    for (var r = 0; r < osk.rows.length; r++) {
+      html += '<div class="osk-row">';
+      for (var c = 0; c < osk.rows[r].length; c++) {
+        var k = osk.rows[r][c];
+        var cls = 'osk-key' + (k.length > 2 ? ' wide' : '') + (k === 'Spatie' ? ' space' : '') +
+          (r === osk.r && c === osk.c ? ' focus' : '') +
+          ((k === '⇧ Hoofdletters' && osk.shift) || (k === '👁 Toon' && osk.show) ? ' on' : '') +
+          (k === '✓ Klaar' ? ' done' : '');
+        html += '<div class="' + cls + '">' + escHtml(oskText(k)) + '</div>';
+      }
+      html += '</div>';
+    }
+    $('osk-keys').innerHTML = html;
+  }
+
+  function oskSet(v) {
+    osk.input.value = v;
+    try { osk.input.dispatchEvent(new Event('input')); } catch (e) {
+      var ev = document.createEvent('Event'); ev.initEvent('input', true, true); osk.input.dispatchEvent(ev);
+    }
+  }
+
+  function oskClose() {
+    var cb = osk.onDone;
+    osk = null;
+    $('osk').className = 'hidden';
+    if (cb) cb();
+  }
+
+  function oskKey(code) {
+    var rows = osk.rows;
+    if (code === K.LEFT) osk.c = (osk.c + rows[osk.r].length - 1) % rows[osk.r].length;
+    else if (code === K.RIGHT) osk.c = (osk.c + 1) % rows[osk.r].length;
+    else if (code === K.UP || code === K.DOWN) {
+      var from = rows[osk.r].length;
+      osk.r = (osk.r + (code === K.UP ? rows.length - 1 : 1)) % rows.length;
+      var to = rows[osk.r].length;
+      osk.c = Math.min(to - 1, Math.round(osk.c * (to - 1) / Math.max(1, from - 1)));
+    } else if (code === K.ENTER) {
+      var k = rows[osk.r][osk.c], v = osk.input.value || '';
+      if (k === '✓ Klaar') { oskClose(); return; }
+      else if (k === '⇧ Hoofdletters') osk.shift = !osk.shift;
+      else if (k === '👁 Toon') osk.show = !osk.show;
+      else if (k === '⌫ Wissen') oskSet(v.slice(0, -1));
+      else if (k === 'Alles wissen') oskSet('');
+      else if (k === 'Spatie') oskSet(v + ' ');
+      else oskSet(v + oskText(k));
+    } else if (code === K.BACK || code === K.ESC || code === K.BACKSPACE) { oskClose(); return; }
+    else if (code === K.PLAYPAUSE) { oskClose(); return; }
+    renderOsk();
+  }
+
   /* ============ Instellen ============ */
   var setup = { mode: 'xtream', i: 0 };
 
@@ -132,7 +281,12 @@
       setup.mode = setup.mode === 'xtream' ? 'm3u' : 'xtream';
       setup.i = code === K.LEFT ? 0 : 1;
     } else if (code === K.ENTER) {
-      if (cur.tagName === 'INPUT') { cur.focus(); return; }
+      if (cur.tagName === 'INPUT') {
+        openInput(cur, cur.previousElementSibling ? cur.previousElementSibling.textContent : '', function () {
+          setup.i = Math.min(setupFocusables().length - 1, setup.i + 1); renderSetup();
+        });
+        return;
+      }
       if (cur.classList.contains('mode')) setup.mode = cur.getAttribute('data-mode');
       if (cur.id === 'btn-connect') { connect(); return; }
     } else if (code === K.BACK || code === K.ESC) {
@@ -324,25 +478,37 @@
         logo.appendChild(im);
       } else logo.textContent = (item.name || '?').charAt(0);
       d.appendChild(el('span', 'num', esc(item.num)));
+      logo.appendChild(el('i', 'live'));
       d.appendChild(logo);
-      d.appendChild(el('span', 'name', esc(item.name)));
+      var mid = el('div', 'mid');
+      mid.appendChild(el('span', 'name', esc(item.name)));
+      if (cfg && cfg.mode === 'xtream') mid.appendChild(el('span', 'now', ''));
+      d.appendChild(mid);
+      d._item = item;
+      if (nowIO && cfg && cfg.mode === 'xtream') nowIO.observe(d);
       if (item.catName && browse.cats[browse.loadedCat] && browse.cats[browse.loadedCat].id === '__search') d.appendChild(el('span', 'last', item.catName));
       var lastLive = Store.get('last_live', null);
       if (lastLive && lastLive.item.id === item.id) d.appendChild(el('span', 'last', 'laatst gekeken'));
     } else {
       d = el('div', 'card');
       var poster = el('div', 'poster');
-      var ph = el('div', 'ph', esc(item.name));
+      var ph = el('div', 'ph', esc(cleanName(item.name)));
       poster.appendChild(ph);
-      if (item.icon) {
-        var img = new Image();
-        img.onload = function () { ph.style.display = 'none'; };
-        img.onerror = function () { img.remove(); };
-        img.src = item.icon;
-        poster.appendChild(img);
+      imgInto(poster, item.icon, function () { ph.style.display = 'none'; });
+      var rating = parseFloat(item.rating);
+      if (rating > 0) {
+        var rt = el('div', 'rate');
+        rt.innerHTML = '<b>★</b>' + rating.toFixed(1).replace('.', ',');
+        poster.appendChild(rt);
       }
       d.appendChild(poster);
-      d.appendChild(el('div', 'title', esc(item.name)));
+      d.appendChild(el('div', 'title', esc(cleanName(item.name))));
+      var yr = item.year ? String(item.year).slice(0, 4) : '';
+      if (t === 'movie') {
+        var gp = Player.pos('movie_' + item.id);
+        if (gp && gp.d && !Player.isDone('movie_' + item.id)) yr = 'Nog ' + minutesLeft(gp.d - gp.p);
+      }
+      d.appendChild(el('div', 'yr', yr));
       if (t === 'movie') {
         var pr = Player.progress('movie_' + item.id);
         if (pr >= 1) poster.appendChild(el('div', 'done-mark', '✓ Gezien'));
@@ -454,7 +620,7 @@
     }
     if (t === 'guide' && browse.zone === 'grid' && browse.items.length) { guideKey(code); return; }
     if (browse.zone === 'search') {
-      if (code === K.ENTER) { $('in-search').focus(); return; }
+      if (code === K.ENTER) { openSearchInput(); return; }
       else if (code === K.DOWN) { if (browse.items.length) browse.zone = 'grid'; }
       else if (code === K.UP) browse.zone = 'tabs';
       else if (code === K.LEFT || code === K.BACK || code === K.ESC || code === K.BACKSPACE) browse.zone = 'cats';
@@ -478,7 +644,7 @@
         if (browse.loadedCat !== browse.catIdx) { clearTimeout(catTimer); loadCat(browse.catIdx); }
         if (browse.cats[browse.catIdx] && browse.cats[browse.catIdx].id === '__search') {
           browse.zone = 'search';
-          if (code === K.ENTER || !$('in-search').value) { renderBrowse(); $('in-search').focus(); return; }
+          if (code === K.ENTER || !$('in-search').value) { renderBrowse(); openSearchInput(); return; }
         } else browse.zone = 'grid'; // valt terug naar 'cats' als de categorie leeg blijkt
       } else if (code === K.BACK || code === K.ESC || code === K.BACKSPACE) browse.zone = 'tabs';
     } else if (browse.zone === 'grid' && !browse.items.length) {
@@ -825,7 +991,7 @@
       rows.push(['Bron', 'M3U-playlist']);
       if (account && account.counts) rows.push(['Inhoud', account.counts]);
     }
-    rows.push(['App-versie', 'StreamBox 1.2.0']);
+    rows.push(['App-versie', 'StreamBox 1.3.0']);
     var info = '<div class="info">';
     rows.forEach(function (r) {
       info += '<div class="kv"><span>' + escHtml(r[0]) + '</span><b>' + escHtml(r[1]) + '</b></div>';
@@ -888,17 +1054,116 @@
     if (!item) return;
     if (t === 'series') { openSeries(item); return; }
     if (t === 'live') { playLive(browse.idx); return; }
-    var pos = Player.savedPos('movie_' + item.id);
-    if (pos) {
-      dialog(item.name, 'Je was gebleven bij ' + Player.fmt(pos) + '.', [
-        { label: 'Verder kijken', action: function () { playMovie(item, pos); } },
-        { label: 'Vanaf begin', action: function () { playMovie(item, 0); } }]);
-    } else playMovie(item, 0);
+    openMovie(item);
+  }
+
+  /* ============ Film-detail ============ */
+  var mv = { item: null, info: null, i: 0, btns: [] };
+
+  function openMovie(item) {
+    mv.item = item; mv.info = null; mv.i = 0;
+    var bg = $('movie-bg');
+    bg.className = ''; bg.style.backgroundImage = 'none';
+    renderMovie();
+    show('movie');
+    src.vodInfo(item).then(function (info) {
+      if (mv.item !== item) return;
+      mv.info = info;
+      renderMovie();
+    }).catch(function () { if (mv.item === item) { mv.info = {}; renderMovie(); } });
+  }
+
+  function setMovieBg(url, blur) {
+    var bg = $('movie-bg');
+    if (!url || bg._url === url) return;
+    bg._url = url;
+    var pre = new Image();
+    pre.onload = function () { bg.style.backgroundImage = 'url("' + url + '")'; bg.className = 'ok' + (blur ? ' blur' : ''); };
+    pre.src = url;
+  }
+
+  function renderMovie() {
+    var item = mv.item, info = mv.info || {};
+    var key = 'movie_' + item.id, pos = Player.savedPos(key), p = Player.pos(key), done = Player.isDone(key);
+    $('movie-title').textContent = cleanName(item.name);
+    var poster = info.poster || item.icon;
+    var pb = $('movie-poster');
+    if (pb._url !== poster) { pb._url = poster; pb.innerHTML = ''; imgInto(pb, poster); }
+    if (info.backdrop) setMovieBg(info.backdrop, false); else if (mv.info) setMovieBg(poster, true);
+
+    var r = parseFloat(info.rating || item.rating), pills = '';
+    var year = info.year || (item.year ? String(item.year).slice(0, 4) : '');
+    if (year) pills += '<span class="pill">' + escHtml(year) + '</span>';
+    if (r > 0) pills += '<span class="pill gold">★ ' + r.toFixed(1).replace('.', ',') + '</span>';
+    if (info.duration) pills += '<span class="pill">' + escHtml(prettyDuration(info.duration)) + '</span>';
+    if (item.ext) pills += '<span class="pill">' + escHtml(String(item.ext).toUpperCase()) + '</span>';
+    $('movie-pills').innerHTML = pills;
+
+    mv.btns = [];
+    mv.btns.push({ label: pos ? '▶  Verder kijken' : '▶  Afspelen', cls: 'main', action: function () { playMovie(item, pos || 0); } });
+    if (pos) mv.btns.push({ label: '↺  Vanaf begin', action: function () { playMovie(item, 0); } });
+    mv.btns.push({ label: done ? '✓  Gezien' : '○  Gezien', cls: done ? 'ok' : '', action: function () {
+      Player.setDone(key, !Player.isDone(key));
+      toast(Player.isDone(key) ? '✓ Gemarkeerd als gezien' : 'Gemarkeerd als niet gezien');
+      renderMovie();
+    } });
+    var fav = isFavIn('movie', item);
+    mv.btns.push({ label: fav ? '★  Favoriet' : '☆  Favoriet', cls: fav ? 'on' : '', action: function () {
+      var f = favs('movie'), found = -1;
+      for (var i = 0; i < f.length; i++) if (f[i].id === item.id) found = i;
+      if (found > -1) { f.splice(found, 1); toast('Verwijderd uit favorieten'); }
+      else { f.unshift(stripItem(item)); toast('★ Toegevoegd aan favorieten'); }
+      Store.set('fav_movie', f);
+      renderMovie();
+    } });
+    if (mv.i >= mv.btns.length) mv.i = mv.btns.length - 1;
+    var bb = $('movie-btns');
+    bb.innerHTML = '';
+    mv.btns.forEach(function (b, k) { bb.appendChild(el('div', 'mbtn ' + (b.cls || '') + (k === mv.i ? ' focus' : ''), b.label)); });
+
+    var res = $('movie-resume');
+    res.innerHTML = '';
+    if (p && p.d && !done) {
+      var bar = el('div', 'bar'), f2 = el('i');
+      f2.style.width = Math.round(p.p / p.d * 100) + '%';
+      bar.appendChild(f2);
+      res.appendChild(bar);
+      res.appendChild(document.createTextNode('Gestopt op ' + Player.fmt(p.p) + '  ·  nog ' + minutesLeft(p.d - p.p)));
+    }
+
+    var plot = $('movie-plot'), facts = $('movie-facts');
+    if (!mv.info) {
+      plot.innerHTML = '<div class="skl" style="width:90%"></div><div class="skl" style="width:75%"></div><div class="skl" style="width:55%"></div>';
+      facts.innerHTML = '';
+    } else {
+      plot.textContent = info.plot || '';
+      var fh = '';
+      [['Genre', info.genre], ['Regie', info.director], ['Met', info.cast]].forEach(function (x) {
+        if (x[1]) fh += '<div><b>' + x[0] + '</b>' + escHtml(x[1]) + '</div>';
+      });
+      facts.innerHTML = fh;
+    }
+  }
+
+  function isFavIn(t, item) {
+    var f = favs(t);
+    for (var i = 0; i < f.length; i++) if (f[i].id === item.id) return true;
+    return false;
+  }
+
+  function movieKey(code) {
+    if (code === K.LEFT) mv.i = Math.max(0, mv.i - 1);
+    else if (code === K.RIGHT) mv.i = Math.min(mv.btns.length - 1, mv.i + 1);
+    else if (code === K.ENTER) { var b = mv.btns[mv.i]; if (b) b.action(); return; }
+    else if (code === K.PLAY || code === K.PLAYPAUSE) { mv.btns[0].action(); return; }
+    else if (code === K.BACK || code === K.ESC || code === K.BACKSPACE) { show('browse'); refreshGrid(); return; }
+    var bs = $('movie-btns').children;
+    for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('focus', i === mv.i);
   }
 
   function playMovie(item, startMs) {
     addRecent('movie', item);
-    returnTo = 'browse';
+    returnTo = screen === 'movie' ? 'movie' : 'browse';
     Player.open({
       url: src.streamUrl('movie', item), title: item.name, sub: item.year ? String(item.year) : '',
       live: false, startMs: startMs, key: 'movie_' + item.id, onClose: afterPlay
@@ -943,6 +1208,7 @@
   var returnTo = 'browse';
   function afterPlay(msg, title) {
     if (returnTo === 'series') { show('series'); renderEpisodes(); renderSeries(); }
+    else if (returnTo === 'movie' && mv.item) { show('movie'); renderMovie(); }
     else {
       show('browse');
       if (type() === 'movie') refreshGrid();
@@ -989,7 +1255,17 @@
         }
       }
       $('series-title').textContent = info.name;
-      $('series-meta').textContent = info.meta || '';
+      var mh = '';
+      (info.meta || '').split('  ·  ').forEach(function (m) {
+        if (!m) return;
+        mh += /^★/.test(m) ? '<span class="pill gold">' + escHtml(m.replace('.', ',')) + '</span>' : '<span class="pill">' + escHtml(m) + '</span>';
+      });
+      var epCount = 0;
+      info.seasons.forEach(function (x) { epCount += x.episodes.length; });
+      mh += '<span class="pill">' + info.seasons.length + (info.seasons.length === 1 ? ' seizoen' : ' seizoenen') + '</span>';
+      mh += '<span class="pill">' + epCount + ' afleveringen</span>';
+      $('series-meta').innerHTML = mh;
+      $('series-title').textContent = cleanName(info.name);
       $('series-plot').textContent = info.plot || '';
       $('series-cover').src = info.cover || '';
       $('series-cover').style.display = info.cover ? '' : 'none';
@@ -1003,18 +1279,24 @@
     }).catch(function (e) { loading(false); dialog('Fout', e.message, [{ label: 'OK' }]); });
   }
 
-  function renderEpisodes() {
+  function renderEpisodes(animate) {
     var box = $('episodes');
     var keepScroll = box.scrollTop;
     box.innerHTML = '';
     var season = ser.info.seasons[ser.s];
     if (ser.e >= season.episodes.length) ser.e = 0;
     season.episodes.forEach(function (ep) {
-      var d = el('div', 'episode');
+      var d = el('div', 'episode' + (animate ? ' switch' : ''));
       var key = 'ep_' + ep.id;
       d.appendChild(el('span', 'epnum', 'A' + ep.num));
+      var th = el('div', 'ep-thumb');
+      th.appendChild(el('div', 'n', String(ep.num)));
+      imgInto(th, ep.icon);
+      var tp = Player.pos(key);
+      if (tp && tp.d && !Player.isDone(key)) { var tb = el('div', 'tprog'), ti = el('i'); ti.style.width = Math.round(tp.p / tp.d * 100) + '%'; tb.appendChild(ti); th.appendChild(tb); }
+      d.appendChild(th);
       var txt = el('div', 'eptxt');
-      txt.appendChild(el('div', 'eptitle', ep.title));
+      txt.appendChild(el('div', 'eptitle', ep.num + '. ' + (ep.title || 'Aflevering ' + ep.num)));
       if (ep.plot) txt.appendChild(el('div', 'epplot', ep.plot));
       d.appendChild(txt);
       var p = Player.pos(key);
@@ -1023,7 +1305,7 @@
         d.appendChild(el('span', 'epres', '▶ ' + Player.fmt(p.p)));
         if (p.d) { var bar = el('div', 'prog'); var f = el('i'); f.style.width = Math.round(p.p / p.d * 100) + '%'; bar.appendChild(f); d.appendChild(bar); }
       }
-      if (ep.duration) d.appendChild(el('span', 'epdur', ep.duration));
+      if (ep.duration) d.appendChild(el('span', 'epdur', prettyDuration(ep.duration)));
       box.appendChild(d);
     });
     box.scrollTop = keepScroll;
@@ -1045,8 +1327,8 @@
   function seriesKey(code) {
     var season = ser.info.seasons[ser.s];
     if (ser.zone === 'seasons') {
-      if (code === K.LEFT && ser.s > 0) { ser.s--; ser.e = 0; $('episodes').scrollTop = 0; renderEpisodes(); }
-      else if (code === K.RIGHT && ser.s < ser.info.seasons.length - 1) { ser.s++; ser.e = 0; $('episodes').scrollTop = 0; renderEpisodes(); }
+      if (code === K.LEFT && ser.s > 0) { ser.s--; ser.e = 0; $('episodes').scrollTop = 0; renderEpisodes(true); }
+      else if (code === K.RIGHT && ser.s < ser.info.seasons.length - 1) { ser.s++; ser.e = 0; $('episodes').scrollTop = 0; renderEpisodes(true); }
       else if (code === K.DOWN || code === K.ENTER) ser.zone = 'episodes';
       else if (code === K.BACK || code === K.ESC || code === K.BACKSPACE) { show('browse'); refreshGrid(); return; }
     } else {
@@ -1098,7 +1380,7 @@
   // OK lang indrukken = optiemenu (de 2022-afstandsbediening heeft geen kleurknoppen)
   var enter = { down: false, long: false, timer: 0 };
   function longPressZone() {
-    return !dialogState && ((screen === 'browse' && browse.zone === 'grid' && browse.items.length) ||
+    return !dialogState && !osk && ((screen === 'browse' && browse.zone === 'grid' && browse.items.length) ||
       (screen === 'series' && ser.zone === 'episodes'));
   }
   function dispatch(code) {
@@ -1107,6 +1389,7 @@
     if (screen === 'setup') setupKey(code);
     else if (screen === 'browse') browseKey(code);
     else if (screen === 'series') seriesKey(code);
+    else if (screen === 'movie') movieKey(code);
   }
 
   document.addEventListener('keydown', function (ev) {
@@ -1114,6 +1397,11 @@
     var editing = document.activeElement && document.activeElement.tagName === 'INPUT';
     if (!editing || code === K.BACK) ev.preventDefault();
     if (!$('loader').classList.contains('hidden') && code !== K.BACK) return;
+    if (osk) { oskKey(code); return; }
+    // GUIDE-knop (Sony): direct naar de TV-gids
+    if (code === K.GUIDE && src && !dialogState && screen !== 'player' && screen !== 'setup') {
+      show('browse'); browse.tab = TYPES.indexOf('guide'); browse.zone = 'cats'; loadTab(); return;
+    }
     if (code === K.ENTER && !editing && longPressZone()) {
       if (enter.down) return;           // automatische herhaling negeren
       enter.down = true; enter.long = false;
