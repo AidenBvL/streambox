@@ -20,7 +20,7 @@
   <div id="screen-setup" class="screen">
     <div class="setup-box">
       <div class="brand big">Stream<span>Box</span></div>
-      <p class="sub">Koppel je IPTV-bron  ·  v1.2.0</p>
+      <p class="sub">Koppel je IPTV-bron  ·  v1.3.0</p>
       <div class="mode-row">
         <div class="btn mode f" data-mode="xtream">Xtream Codes</div>
         <div class="btn mode f" data-mode="m3u">M3U-link</div>
@@ -83,13 +83,31 @@
         <img id="series-cover" alt="">
         <div>
           <h1 id="series-title"></h1>
-          <div id="series-meta"></div>
+          <div id="series-meta" class="pills"></div>
           <p id="series-plot"></p>
         </div>
       </div>
       <div id="seasons"></div>
       <div id="episodes"></div>
     </div>
+  </div>
+
+  <!-- ===== Film-detail ===== -->
+  <div id="screen-movie" class="screen">
+    <div id="movie-bg"></div>
+    <div id="movie-shade"></div>
+    <div class="movie-wrap">
+      <div id="movie-poster"></div>
+      <div class="movie-info">
+        <h1 id="movie-title"></h1>
+        <div id="movie-pills" class="pills"></div>
+        <div id="movie-btns"></div>
+        <div id="movie-resume"></div>
+        <p id="movie-plot"></p>
+        <div id="movie-facts"></div>
+      </div>
+    </div>
+    <div id="movie-hint">◀ ▶  kiezen     OK  bevestigen     TERUG  terug naar films</div>
   </div>
 
   <!-- ===== Speler-overlay ===== -->
@@ -129,6 +147,14 @@
     <div id="buffering" class="hidden"><div class="spinner"></div></div>
   </div>
 
+  <div id="osk" class="hidden">
+    <div class="osk-box">
+      <div id="osk-label"></div>
+      <div class="osk-field"><span id="osk-value"></span><span class="osk-caret"></span></div>
+      <div id="osk-keys"></div>
+      <div class="osk-hint">Pijltjes + OK om te typen  ·  TERUG of ✓ Klaar om af te sluiten</div>
+    </div>
+  </div>
   <div id="dialog" class="hidden">
     <div class="dialog-box">
       <div id="dialog-title"></div>

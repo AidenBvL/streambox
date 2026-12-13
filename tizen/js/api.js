@@ -35,6 +35,21 @@ function b64(s) {
   try { return decodeURIComponent(escape(atob(s))); } catch (e) { return s; }
 }
 
+// "NL | The Rookie - S08E04 - Cut and Run"  ->  "Cut and Run"
+function cleanEpisodeTitle(title, seriesName) {
+  var t = String(title || '');
+  var sep = '[\\s|:\\-–—._]*';
+  t = t.replace(/^\s*[A-Z]{2,4}\s*[|:]\s*/, '');                      // landcode-voorvoegsel
+  var sn = String(seriesName || '').replace(/^\s*[A-Z]{2,4}\s*[|:]\s*/, '').trim();
+  if (sn) {
+    var esc = sn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    t = t.replace(new RegExp('^' + sep + esc + sep, 'i'), '');
+  }
+  t = t.replace(new RegExp('^' + sep + 'S\\d{1,3}' + sep + 'E\\d{1,4}' + sep, 'i'), '');
+  t = t.replace(/^[\s|:\-–—._]+|[\s|:\-–—._]+$/g, '');
+  return t;
+}
+
 function normalizeServer(s) {
   s = (s || '').trim().replace(/\/+$/, '');
   if (s && !/^https?:\/\//i.test(s)) s = 'http://' + s;
@@ -150,7 +165,8 @@ XtreamSource.prototype.seriesInfo = function (item) {
           episodes: eps[k].map(function (e) {
             var inf = e.info || {};
             return {
-              id: String(e.id), title: e.title, num: e.episode_num, ext: e.container_extension || 'mp4',
+              id: String(e.id), title: cleanEpisodeTitle(e.title, info.name || item.name), rawTitle: e.title,
+              num: e.episode_num, ext: e.container_extension || 'mp4',
               plot: inf.plot || '', duration: inf.duration || '', icon: inf.movie_image || ''
             };
           })
@@ -161,6 +177,29 @@ XtreamSource.prototype.seriesInfo = function (item) {
         meta: [info.releaseDate || info.release_date, info.genre, info.rating ? '★ ' + info.rating : '']
           .filter(Boolean).join('  ·  '),
         seasons: seasons
+      };
+    });
+  });
+};
+
+// details van een film (beschrijving, genre, duur, cast, achtergrond)
+XtreamSource.prototype.vodInfo = function (item) {
+  var self = this;
+  return self.cached('vod_' + item.id, function () {
+    return self.api('get_vod_info', '&vod_id=' + encodeURIComponent(item.id)).then(function (r) {
+      var inf = (r && r.info) || {};
+      var bd = inf.backdrop_path;
+      if (Array.isArray(bd)) bd = bd[0];
+      return {
+        plot: inf.plot || inf.description || '',
+        genre: inf.genre || '',
+        duration: inf.duration || (inf.duration_secs ? Math.round(inf.duration_secs / 60) + ' min' : ''),
+        year: (inf.releasedate || inf.release_date || item.year || '').toString().slice(0, 4),
+        rating: inf.rating || item.rating || '',
+        cast: inf.cast || inf.actors || '',
+        director: inf.director || '',
+        poster: inf.movie_image || inf.cover_big || item.icon || '',
+        backdrop: bd || ''
       };
     });
   });
@@ -297,11 +336,20 @@ M3USource.prototype.allItems = function (type) {
   return Promise.resolve(this.data[type].items.map(function (it) { it.catName = it.cat; return it; }));
 };
 
+M3USource.prototype.vodInfo = function (item) {
+  return Promise.resolve({ plot: '', genre: item.cat || '', duration: '', year: item.year || '', rating: '', cast: '', director: '',
+    poster: item.icon || '', backdrop: '' });
+};
+
 M3USource.prototype.seriesInfo = function (item) {
   var bySeason = {};
   item._eps.forEach(function (e) { (bySeason[e.season] = bySeason[e.season] || []).push(e); });
   var seasons = Object.keys(bySeason).sort(function (a, b) { return a - b; }).map(function (k) {
-    return { num: k, episodes: bySeason[k].sort(function (a, b) { return a.num - b.num; }) };
+    return { num: k, episodes: bySeason[k].sort(function (a, b) { return a.num - b.num; }).map(function (e) {
+      var c = {}; for (var x in e) c[x] = e[x];
+      c.title = cleanEpisodeTitle(e.title, item.name);
+      return c;
+    }) };
   });
   return Promise.resolve({ name: item.name, cover: item.icon, plot: '', meta: item.cat, seasons: seasons });
 };

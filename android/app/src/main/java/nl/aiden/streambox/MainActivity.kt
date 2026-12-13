@@ -331,8 +331,9 @@ class MainActivity : Activity() {
         @JavascriptInterface fun avSubtitles(on: Boolean) = ui { setTextEnabled(on) }
         @JavascriptInterface fun avDisplay(mode: String) = ui { setDisplay(mode) }
         @JavascriptInterface fun setEditing(on: Boolean) {
-            editing = on
-            ui { keyboard(on) }
+            // niet meer gebruikt: de app heeft een eigen schermtoetsenbord
+            editing = false
+            ui { keyboard(false) }
         }
         @JavascriptInterface fun exitApp() = ui { finish() }
     }
