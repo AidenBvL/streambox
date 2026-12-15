@@ -57,6 +57,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         cfg.allowsAirPlayForMediaPlayback = true
 
         let wv = WKWebView(frame: .zero, configuration: cfg)
+        // meegroeien met de Chromecast-houder, anders blijft hij op zijn eerste (te kleine) maat staan
+        wv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         wv.isOpaque = false
         wv.backgroundColor = bg
         wv.scrollView.backgroundColor = bg
