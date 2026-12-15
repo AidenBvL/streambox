@@ -49,7 +49,7 @@ jobs:
           path: StreamBox.wgt
 
   ios:
-    runs-on: macos-latest
+    runs-on: macos-15-intel  # Apple-chip Macs (macos-latest) zijn vaak bezet
     steps:
       - uses: actions/checkout@v4
       - name: Project-zip uitpakken (als die is geupload)
@@ -112,7 +112,7 @@ jobs:
           path: StreamBox.exe
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel  # Apple-chip Macs (macos-latest) zijn vaak bezet
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
