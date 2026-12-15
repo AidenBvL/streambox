@@ -397,7 +397,7 @@
     function more() {
       var start = n, end = Math.min(list.length, n + CHUNK);
       for (; n < end; n++) {
-        var node = t === 'live' ? liveRow(list[n]) : posterCard(t, list[n]);
+        var node = t === 'live' ? liveRow(list[n], list) : posterCard(t, list[n]);
         if (start === 0 && n < 18) node.style.animationDelay = n * 25 + 'ms';
         if (t === 'live' && start === 0 && n < 14) node.classList.add('fade-up');
         holder.appendChild(node);
@@ -465,7 +465,7 @@
     return st;
   }
 
-  function liveRow(item) {
+  function liveRow(item, list) {
     var r = el('div', 'row');
     r.appendChild(logoBox(item));
     var tx = el('div', 'txt');
@@ -473,7 +473,7 @@
     tx.appendChild(el('div', 't2', item.catName || 'Live'));
     r.appendChild(tx);
     r.appendChild(starBtn('live', item));
-    r.onclick = function () { playLive(item); };
+    r.onclick = function () { playLive(item, list); };
     r._item = item;
     epgIO.observe(r);
     return r;
@@ -937,7 +937,7 @@
         var list = hits.slice(0, t === 'live' ? 30 : 60).map(function (h) { return h.item; });
         var holder = t === 'live' ? el('div', 'livelist') : el('div', 'grid');
         list.forEach(function (it, i) {
-          var n = t === 'live' ? liveRow(it) : posterCard(t, it);
+          var n = t === 'live' ? liveRow(it, list) : posterCard(t, it);
           if (i < 12) n.style.animationDelay = i * 25 + 'ms';
           holder.appendChild(n);
         });
@@ -1126,11 +1126,14 @@
     }
   };
 
-  function playLive(item) {
+  function playLive(item, list) {
     haptic('light');
     var r = Store.get('recent_live', []).filter(function (x) { return x.id !== item.id; });
     r.unshift(strip(item)); Store.set('recent_live', r.slice(0, 40));
-    play({ url: src.streamUrl('live', item), title: cleanName(item.name), sub: 'Live', live: true, key: '' });
+    var i = list ? list.indexOf(item) : -1;
+    var zap = function (d) { return i >= 0 && list[i + d] ? function () { playLive(list[i + d], list); } : null; };
+    play({ url: src.streamUrl('live', item), title: cleanName(item.name), sub: 'Live', live: true, key: '',
+      onPrev: zap(-1), onNext: zap(1) });   // vorige/volgende zender in de speler
   }
   function playMovie(item, startMs) {
     addRecent('movie', item);

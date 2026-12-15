@@ -166,8 +166,10 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         #endif
 
         #if canImport(MobileVLCKit)
-        if WebViewController.vlcExtensions.contains(url.pathExtension.lowercased()) {
-            playWithVLC(url: url, key: key, title: title, subtitle: subtitle, startMs: startMs,
+        // live tv ook in de eigen speler: Chromecast-knop, zender vorige/volgende, audio, ondertitels
+        let live = (b["live"] as? NSNumber)?.boolValue ?? false
+        if live || WebViewController.vlcExtensions.contains(url.pathExtension.lowercased()) {
+            playWithVLC(url: url, key: key, title: title, subtitle: subtitle, startMs: startMs, live: live,
                         hasPrev: (b["hasPrev"] as? NSNumber)?.boolValue ?? false,
                         hasNext: (b["hasNext"] as? NSNumber)?.boolValue ?? false)
             return
@@ -237,7 +239,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
     // MARK: - VLC (voor .mkv e.d.)
     #if canImport(MobileVLCKit)
 
-    private func playWithVLC(url: URL, key: String, title: String, subtitle: String, startMs: Double, hasPrev: Bool, hasNext: Bool) {
+    private func playWithVLC(url: URL, key: String, title: String, subtitle: String, startMs: Double, live: Bool, hasPrev: Bool, hasNext: Bool) {
         // stond de iPhone-speler nog open? die eerst stoppen en sluiten
         if let vc = playerVC {
             closeTimer?.invalidate()
@@ -251,12 +253,14 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         currentKey = key
 
         if let v = vlcVC, v.presentingViewController != nil {
+            v.isLive = live
             v.hasPrev = hasPrev
             v.hasNext = hasNext
             v.load(url: url, title: title, subtitle: subtitle, startMs: startMs)   // volgende aflevering in dezelfde speler
             return
         }
         let v = VLCPlayerViewController(url: url, title: title, subtitle: subtitle, startMs: startMs)
+        v.isLive = live
         v.hasPrev = hasPrev
         v.hasNext = hasNext
         v.onSubStyle = { [weak self] size, style in

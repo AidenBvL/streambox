@@ -23,6 +23,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         GCKCastContext.sharedInstance().useDefaultExpandedMediaControls = true
         let container = GCKCastContext.sharedInstance().createCastContainerController(for: WebViewController())
         container.miniMediaControlsItemEnabled = true
+        container.view.backgroundColor = UIColor(red: 0.04, green: 0.06, blue: 0.09, alpha: 1)   // strook onder de thuisbalk niet wit
         w.rootViewController = container
         #else
         w.rootViewController = WebViewController()

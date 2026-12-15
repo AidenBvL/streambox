@@ -21,6 +21,7 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
 
     var hasPrev = false { didSet { updateEpisodeButtons() } }
     var hasNext = false { didSet { updateEpisodeButtons() } }
+    var isLive = false { didSet { updateEpisodeButtons() } }   // live: vorige/volgende = zender, geen "Volgende aflevering"
 
     // MARK: speler
     private var mediaPlayer: VLCMediaPlayer!
@@ -432,7 +433,7 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
     private func updateEpisodeButtons() {
         prevButton.isHidden = !hasPrev
         nextButton.isHidden = !hasNext
-        nextEpisodeButton.isHidden = !hasNext
+        nextEpisodeButton.isHidden = !hasNext || isLive
     }
 
     private var subsOn: Bool?
