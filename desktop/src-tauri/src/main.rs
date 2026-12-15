@@ -1,4 +1,4 @@
-// StreamBox voor Windows – klein venster rond de ingebouwde Edge-weergave (WebView2).
+// StreamBox voor Windows en Mac – klein venster rond de ingebouwde webweergave (WebView2 / WebKit).
 // Geen installatie en geen administratorrechten nodig.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -68,6 +68,11 @@ fn find_vlc() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("LOCALAPPDATA") {
         list.push(PathBuf::from(p).join("Programs").join("VideoLAN").join("VLC").join("vlc.exe"));
     }
+    // Mac: VLC in Programma's of in je eigen Programma's-map
+    list.push(PathBuf::from("/Applications/VLC.app/Contents/MacOS/VLC"));
+    if let Ok(home) = std::env::var("HOME") {
+        list.push(PathBuf::from(home).join("Applications/VLC.app/Contents/MacOS/VLC"));
+    }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             list.push(dir.join("VLC").join("vlc.exe"));
@@ -95,10 +100,11 @@ fn open_vlc(url: String, title: String, start: f64) -> bool {
     c.spawn().is_ok()
 }
 
-/// Tekst naar het klembord (via het standaard Windows-programma clip)
+/// Tekst naar het klembord (Windows: clip, Mac: pbcopy)
 #[tauri::command]
 fn copy_text(text: String) -> bool {
-    match quiet("clip").stdin(Stdio::piped()).spawn() {
+    let tool = if cfg!(target_os = "macos") { "pbcopy" } else { "clip" };
+    match quiet(tool).stdin(Stdio::piped()).spawn() {
         Ok(mut child) => {
             if let Some(mut stdin) = child.stdin.take() {
                 let _ = stdin.write_all(text.as_bytes());
@@ -114,6 +120,9 @@ fn copy_text(text: String) -> bool {
 fn open_external(url: String) -> bool {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return false;
+    }
+    if cfg!(target_os = "macos") {
+        return quiet("open").arg(&url).spawn().is_ok();
     }
     quiet("rundll32").arg("url.dll,FileProtocolHandler").arg(&url).spawn().is_ok()
 }
