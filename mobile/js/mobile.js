@@ -1030,7 +1030,7 @@
     if (window.DesktopPlayer) {
       row(g2, '⌨️', 'rgba(61,155,255,.18)', 'Sneltoetsen', 'Spatie pauze · ← → 10 sec · ↑ ↓ volume · F volledig scherm · N volgende · Esc terug');
       row(g2, '🖱', 'rgba(123,92,255,.18)', 'Muis', 'Klik = pauze · dubbelklik = volledig scherm · scrollen = volume');
-      row(g2, '🔺', 'rgba(255,140,0,.18)', 'Speelt een video niet af?', 'Gebruik de VLC-knop in de speler (werkt ook met VLC Portable naast de app)');
+      row(g2, '🔺', 'rgba(255,140,0,.18)', 'Speelt een video niet af?', 'Gebruik de VLC-knop in de speler' + (window.SBDesktop && window.SBDesktop.platform === 'mac' ? '' : ' (werkt ook met VLC Portable naast de app)'));
     } else {
       row(g2, '📡', 'rgba(61,155,255,.18)', 'AirPlay naar je tv', 'Tik tijdens het afspelen op het AirPlay-icoon');
       row(g2, '📺', 'rgba(255,90,95,.16)', 'Chromecast', 'Start een video en tik rechtsboven op het cast-icoon; daarna speelt alles op je tv');
@@ -1056,7 +1056,7 @@
 
     var stats = ['movie', 'series', 'live'].map(function (t) { return favs(t).length; }).reduce(function (x, y) { return x + y; }, 0);
     var foot = el('div', 'foot');
-    foot.appendChild(el('b', '', window.DesktopPlayer ? 'StreamBox voor Windows' : 'StreamBox voor iPhone'));
+    foot.appendChild(el('b', '', window.DesktopPlayer ? (window.SBDesktop && window.SBDesktop.platform === 'mac' ? 'StreamBox voor Mac' : 'StreamBox voor Windows') : 'StreamBox voor iPhone'));
     foot.appendChild(document.createElement('br'));
     foot.appendChild(document.createTextNode('Versie ' + VERSION + ' · ' + stats + ' favorieten'));
     box.appendChild(foot);

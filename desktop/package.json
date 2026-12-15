@@ -1,13 +1,14 @@
 {
   "name": "streambox",
   "productName": "StreamBox",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "StreamBox IPTV voor Windows",
   "private": true,
   "scripts": {
     "prepare-web": "node prepare.js",
     "dev": "node prepare.js && tauri dev",
-    "dist": "node prepare.js && tauri build --no-bundle"
+    "dist": "node prepare.js && tauri build --no-bundle",
+    "dist-mac": "node prepare.js && tauri build --target universal-apple-darwin --bundles app"
   },
   "dependencies": {
     "hls.js": "^1.5.17"

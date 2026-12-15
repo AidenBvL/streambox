@@ -6,7 +6,7 @@
   var T = window.__TAURI__ && window.__TAURI__.core;
   if (T && !window.SBDesktop) {
     window.SBDesktop = {
-      platform: 'windows',
+      platform: /Mac/.test(navigator.userAgent) ? 'mac' : 'windows',
       vlcAvailable: function () { return T.invoke('vlc_available'); },
       openVLC: function (url, title, start) { return T.invoke('open_vlc', { url: url, title: title || '', start: start || 0 }); },
       copy: function (text) { return T.invoke('copy_text', { text: String(text || '') }); },
@@ -196,7 +196,8 @@
   }
 
   /* ---------- tussenschakel voor live-streams (Windows-app) ---------- */
-  var PROXY = 'http://sbproxy.localhost/?u=';
+  // Windows serveert eigen protocollen als http://naam.localhost, de Mac als naam://localhost
+  var PROXY = /Mac/.test(navigator.userAgent) ? 'sbproxy://localhost/?u=' : 'http://sbproxy.localhost/?u=';
   var ProxyLoader = null;
   function proxyLoader() {
     if (ProxyLoader) return ProxyLoader;
@@ -325,16 +326,18 @@
   function openVLC() {
     if (!o) return;
     var v = P.v, start = o.live ? 0 : (isFinite(v.currentTime) && v.currentTime > 1 ? v.currentTime : (o.startMs || 0) / 1000);
-    if (!D) { toast('Alleen in de Windows-app'); return; }
+    if (!D) { toast('Alleen in de computer-app'); return; }
     D.openVLC(o.url, (o.title || '') + (o.sub ? ' – ' + o.sub : ''), start).then(function (ok) {
       if (ok) { toast('Geopend in VLC'); v.pause(); return; }
       var x = P.err.querySelector('.dp-err-x'), btns = P.err.querySelector('.dp-err-btns');
       P.err.querySelector('.dp-err-t').textContent = 'VLC niet gevonden';
-      x.innerHTML = 'Download <b>VLC Portable</b> (geen administratorrechten nodig) en zet de map <b>VLCPortable</b> naast StreamBox-Portable.exe. ' +
-        'Of installeer VLC gewoon als je dat mag. Daarna werkt deze knop.';
+      x.innerHTML = D.platform === 'mac'
+        ? 'Download <b>VLC</b> en sleep het naar Programma\'s (of naar de map Programma\'s in je eigen thuismap). Daarna werkt deze knop.'
+        : 'Download <b>VLC Portable</b> (geen administratorrechten nodig) en zet de map <b>VLCPortable</b> naast StreamBox.exe. ' +
+          'Of installeer VLC gewoon als je dat mag. Daarna werkt deze knop.';
       btns.innerHTML = '';
-      var dl = el('button', 'dp-btn main', 'VLC Portable downloaden');
-      dl.onclick = function () { D.external('https://portableapps.com/apps/music_video/vlc_portable'); };
+      var dl = el('button', 'dp-btn main', D.platform === 'mac' ? 'VLC downloaden' : 'VLC Portable downloaden');
+      dl.onclick = function () { D.external(D.platform === 'mac' ? 'https://www.videolan.org/vlc/download-macosx.html' : 'https://portableapps.com/apps/music_video/vlc_portable'); };
       var cb = el('button', 'dp-btn', 'Link kopiëren');
       var u1 = o.url;
       cb.onclick = function () { D.copy(u1); toast('Link gekopieerd'); };
