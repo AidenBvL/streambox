@@ -201,12 +201,12 @@
     }, { passive: true });
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('fullscreenchange', function () { P.full.innerHTML = document.fullscreenElement ? I.exitfull : I.full; });
-    // live loopt soms vast (server verbreekt na ~10 min): staat de tijd 15 sec stil terwijl hij speelt, dan opnieuw verbinden
+    // live loopt soms vast (server verbreekt na ~10 min): staat de tijd 8 sec stil terwijl hij speelt, dan opnieuw verbinden
     var lastT = -1, movedAt = Date.now();
     setInterval(function () {
       if (!o || !o.live || !P.err.classList.contains('hidden')) { movedAt = Date.now(); return; }
       if (v.paused || v.currentTime !== lastT) { lastT = v.currentTime; movedAt = Date.now(); return; }
-      if (Date.now() - movedAt > 15000) reconnect();
+      if (Date.now() - movedAt > 8000) reconnect();
     }, 3000);
     setInterval(function () { var d = new Date(); P.clock.textContent = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }, 5000);
     if (D) D.vlcAvailable().then(function (ok) { P.vlcOk = ok; });

@@ -148,10 +148,10 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
 
         if let url = currentURL { load(url: url, title: titleText, subtitle: subtitleText, startMs: startMs) }
 
-        // live loopt soms vast (server verbreekt na ~10 min): staat de tijd 15 sec stil, dan opnieuw verbinden
+        // live loopt soms vast (server verbreekt na ~10 min): staat de tijd 8 sec stil, dan opnieuw verbinden
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] t in
             guard let self = self else { t.invalidate(); return }
-            guard self.isLive, self.view.window != nil, self.mediaPlayer.state != .paused, Date().timeIntervalSince(self.lastProgress) > 15 else { return }
+            guard self.isLive, self.view.window != nil, self.mediaPlayer.state != .paused, Date().timeIntervalSince(self.lastProgress) > 8 else { return }
             self.reconnect()
         }
     }
