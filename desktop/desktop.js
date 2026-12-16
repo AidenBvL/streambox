@@ -415,8 +415,10 @@
 
   function reconnect() {
     if (!o) return;
-    toast('Opnieuw verbinden…');
-    open(o);   // zelfde zender, zelfde speler (Apple, hls.js of VLC)
+    o._retries = (o._retries || 0) + 1;
+    toast('Opnieuw verbinden… (' + o._retries + ')');
+    stopMedia();   // eerst helemaal leegmaken, net als sluiten en opnieuw openen (anders houdt de speler de verlopen sessie vast)
+    open(o);
   }
 
   function goNext() { report(); P.up.classList.add('hidden'); window.__native.next(); }
