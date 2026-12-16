@@ -130,9 +130,9 @@ jobs:
       - name: StreamBox.app bouwen (Intel + Apple Silicon)
         working-directory: desktop
         run: npm run dist-mac
-      - name: Inpakken
-        run: ditto -c -k --keepParent desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/StreamBox.app StreamBox-Mac.zip
+      - name: Schijfkopie (.dmg) klaarzetten
+        run: cp desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg StreamBox-Mac.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: StreamBox-Mac
-          path: StreamBox-Mac.zip
+          path: StreamBox-Mac.dmg

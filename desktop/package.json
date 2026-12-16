@@ -8,7 +8,7 @@
     "prepare-web": "node prepare.js",
     "dev": "node prepare.js && tauri dev",
     "dist": "node prepare.js && tauri build --no-bundle",
-    "dist-mac": "node prepare.js && tauri build --target universal-apple-darwin --bundles app"
+    "dist-mac": "node prepare.js && tauri build --target universal-apple-darwin --bundles app,dmg"
   },
   "dependencies": {
     "hls.js": "^1.5.17"
