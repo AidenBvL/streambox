@@ -170,6 +170,59 @@ async fn proxy(uri: String) -> tauri::http::Response<Vec<u8>> {
     }
 }
 
+/* ---------- ingebouwde VLC-speler (alleen Mac) ---------- */
+#[cfg(target_os = "macos")]
+mod vlc;
+
+#[tauri::command]
+fn vlc_embed_available() -> bool {
+    #[cfg(target_os = "macos")]
+    return vlc::available();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+// gewone (niet-async) opdrachten draaien op de hoofdthread: nodig voor het videovlak
+#[tauri::command]
+fn vlc_open(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let view = window.ns_view().map_err(|e| e.to_string())?;
+        return unsafe { vlc::open(view, &url) };
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, url);
+        Err("alleen op de Mac".into())
+    }
+}
+
+#[tauri::command]
+fn vlc_cmd(action: String, value: f64, text: Option<String>) {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        vlc::cmd(&action, value, text.as_deref())
+    };
+    #[cfg(not(target_os = "macos"))]
+    let _ = (action, value, text);
+}
+
+#[tauri::command]
+fn vlc_status() -> (i64, i64, i32) {
+    #[cfg(target_os = "macos")]
+    return vlc::status();
+    #[cfg(not(target_os = "macos"))]
+    (0, 0, 0)
+}
+
+#[tauri::command]
+fn vlc_tracks() -> (Vec<(i32, String)>, i32, Vec<(i32, String)>, i32) {
+    #[cfg(target_os = "macos")]
+    return vlc::tracks();
+    #[cfg(not(target_os = "macos"))]
+    Default::default()
+}
+
 #[tauri::command]
 fn set_fullscreen(window: tauri::WebviewWindow, on: bool) {
     let _ = window.set_fullscreen(on);
@@ -189,7 +242,12 @@ fn main() {
             open_vlc,
             copy_text,
             open_external,
-            set_fullscreen
+            set_fullscreen,
+            vlc_embed_available,
+            vlc_open,
+            vlc_cmd,
+            vlc_status,
+            vlc_tracks
         ])
         .run(tauri::generate_context!())
         .expect("StreamBox kon niet starten");

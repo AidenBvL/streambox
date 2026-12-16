@@ -183,3 +183,8 @@ html.desktop #setup { padding-top: 10vh; }
 .dp[data-subsize="3"] video::cue { font-size: 42px; }
 .dp[data-substyle="1"] video::cue { color: #ffe633; }
 .dp[data-substyle="2"] video::cue { background: rgba(0,0,0,.78); text-shadow: none; }
+
+/* Mac: ingebouwde VLC tekent het beeld ónder de webweergave, dus hier alles doorzichtig */
+html.vlc, html.vlc body, html.vlc .dp, html.vlc .dp-video { background: transparent !important; }
+html.vlc body > *:not(#dplayer) { visibility: hidden; }
+html.vlc .dp-pip { display: none; }

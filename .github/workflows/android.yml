@@ -113,6 +113,9 @@ jobs:
 
   macos:
     runs-on: macos-15-intel  # Apple-chip Macs (macos-latest) zijn vaak bezet
+    env:
+      APP: desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/StreamBox.app
+      VLC_VERSION: 3.0.24
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -130,8 +133,26 @@ jobs:
       - name: StreamBox.app bouwen (Intel + Apple Silicon)
         working-directory: desktop
         run: npm run dist-mac
-      - name: Schijfkopie (.dmg) klaarzetten
-        run: cp desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg StreamBox-Mac.dmg
+      - name: VLC-speler in de app zetten (speelt .mkv, .avi en alle codecs)
+        run: |
+          curl -fL --retry 3 -o vlc.dmg "https://download.videolan.org/pub/videolan/vlc/$VLC_VERSION/macosx/vlc-$VLC_VERSION-universal.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/vlc vlc.dmg
+          cp -R /tmp/vlc/VLC.app/Contents/MacOS/lib /tmp/vlc/VLC.app/Contents/MacOS/plugins "$APP/Contents/MacOS/"
+          hdiutil detach /tmp/vlc
+          test -f "$APP/Contents/MacOS/lib/libvlc.dylib"
+          otool -L "$APP/Contents/MacOS/lib/libvlc.dylib" | head -5
+          otool -l "$APP/Contents/MacOS/lib/libvlc.dylib" | grep -A2 LC_RPATH || true
+          du -sh "$APP"
+          # opnieuw (ad-hoc) ondertekenen zonder 'hardened runtime', zodat de VLC-bibliotheken mogen laden
+          codesign --force --sign - "$APP"
+          codesign --verify --verbose "$APP"
+      - name: Schijfkopie (.dmg) maken
+        run: |
+          mkdir dmg
+          cp -R "$APP" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname StreamBox -srcfolder dmg -ov -format UDZO StreamBox-Mac.dmg
+          du -h StreamBox-Mac.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: StreamBox-Mac

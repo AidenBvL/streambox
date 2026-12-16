@@ -21,6 +21,9 @@
     };
   }
   var D = window.SBDesktop || null;
+  // Mac: ingebouwde VLC-speler aanwezig? (bundel in de app of geïnstalleerde VLC)
+  var vlcEmbed = false;
+  if (T) T.invoke('vlc_embed_available').then(function (ok) { vlcEmbed = ok; }, function () {});
   var winFull = false;
   function setWinFull(on) {
     winFull = on;
@@ -227,10 +230,93 @@
     return ProxyLoader;
   }
 
+  /* ---------- ingebouwde VLC (Mac): speelt .mkv, .avi en alle codecs ---------- */
+  // Het beeld staat in een NSView onder de doorzichtige webweergave. Het <video>-element blijft voor de klikken,
+  // en krijgt tijdelijk eigen eigenschappen die naar VLC doorsturen: zo werkt de rest van de speler ongewijzigd.
+  var VS = null, vlcPoll = null;
+  var VPROPS = ['currentTime', 'duration', 'paused', 'volume', 'muted', 'playbackRate', 'buffered', 'textTracks', 'play', 'pause'];
+  function vcmd(action, value, text) { return T.invoke('vlc_cmd', { action: action, value: +value || 0, text: text || null }); }
+  function fire(type) { P.v.dispatchEvent(new Event(type)); }
+  function cropText() { return fill ? innerWidth + ':' + innerHeight : ''; }
+
+  function vlcStart(url) {
+    var v = P.v;
+    var s = VS = { t: 0, len: NaN, paused: false, vol: v.volume, muted: v.muted, rate: 1, st: -1, meta: false, subs: [], spu: -1, audio: [], audioCur: -1 };
+    function acc(get, set) { Object.defineProperty(v, get.name, { configurable: true, get: get, set: set }); }
+    acc(function currentTime() { return s.t; }, function (x) { s.t = x; vcmd('seek', x * 1000); });
+    acc(function duration() { return s.len; });
+    acc(function paused() { return s.paused; });
+    acc(function volume() { return s.vol; }, function (x) { s.vol = x; vcmd('volume', x); fire('volumechange'); });
+    acc(function muted() { return s.muted; }, function (x) { s.muted = !!x; vcmd('mute', x ? 1 : 0); fire('volumechange'); });
+    acc(function playbackRate() { return s.rate; }, function (x) { s.rate = x; vcmd('rate', x); });
+    acc(function buffered() { return { length: 0 }; });
+    acc(function textTracks() { return s.subs; });
+    Object.defineProperty(v, 'play', { configurable: true, value: function () { s.paused = false; vcmd('play'); fire('play'); return Promise.resolve(); } });
+    Object.defineProperty(v, 'pause', { configurable: true, value: function () { s.paused = true; vcmd('pause'); fire('pause'); } });
+    document.documentElement.classList.add('vlc');
+    T.invoke('vlc_open', { url: url }).then(function () {
+      if (VS !== s) return;
+      vcmd('volume', s.vol); vcmd('mute', s.muted ? 1 : 0);
+      if (fill) vcmd('crop', 0, cropText());
+      vlcPoll = setInterval(function () { vlcTick(s); }, 250);
+    }, function (e) {
+      if (VS !== s) return;
+      vlcStop();
+      failed('VLC: ' + String(e && e.message || e));
+    });
+  }
+
+  // toestand van VLC: 1 openen, 2 bufferen, 3 speelt, 4 pauze, 5 gestopt, 6 einde, 7 fout
+  function vlcTick(s) {
+    T.invoke('vlc_status').then(function (r) {
+      if (VS !== s) return;
+      var st = r[2];
+      if (r[1] > 0) s.len = r[1] / 1000;
+      if (st === 3 || st === 4) { s.t = r[0] / 1000; fire('timeupdate'); }
+      if (st === s.st) return;
+      s.st = st;
+      if (st === 1 || st === 2) fire('waiting');
+      else if (st === 3) {
+        if (!s.meta) { s.meta = true; fire('loadedmetadata'); vlcTracks(s); }
+        s.paused = false; fire('playing');
+      } else if (st === 6) { s.paused = true; fire('ended'); }
+      else if (st === 7) fire('error');
+    });
+  }
+
+  function vlcTracks(s) {
+    T.invoke('vlc_tracks').then(function (r) {
+      if (VS !== s) return;
+      s.audio = r[0]; s.audioCur = r[1]; s.spu = r[3];
+      // zelfde vorm als video.textTracks, zodat het ondertitelmenu gewoon werkt
+      s.subs = r[2].map(function (t) {
+        var tr = { label: t[1], language: '' };
+        Object.defineProperty(tr, 'mode', {
+          get: function () { return s.spu === t[0] ? 'showing' : 'disabled'; },
+          set: function (m) {
+            if (m === 'showing') { s.spu = t[0]; vcmd('spu', t[0]); }
+            else if (s.spu === t[0]) { s.spu = -1; vcmd('spu', -1); }
+          }
+        });
+        return tr;
+      });
+    });
+  }
+
+  function vlcStop() {
+    if (!VS) return;
+    VS = null;
+    clearInterval(vlcPoll);
+    vcmd('stop');
+    VPROPS.forEach(function (k) { delete P.v[k]; });   // gewone <video> terug
+    document.documentElement.classList.remove('vlc');
+  }
+
   /* ---------- openen / sluiten ---------- */
   function open(opts) {
     build();
     if (hls) { hls.destroy(); hls = null; }
+    vlcStop();
     o = opts;
     upNextShown = false; upNextOff = false;
     var v = P.v;
@@ -256,7 +342,12 @@
     var m3u8 = /\.m3u8(\?|$)/i.test(url);
     // Mac: HLS via Apple's eigen speler (AVFoundation, net als op de iPhone): kent meer codecs dan hls.js
     o._native = m3u8 && !o._noNative && D && D.platform === 'mac' && !!v.canPlayType('application/vnd.apple.mpegurl');
-    if (o._native) {
+    if (vlcEmbed && (o._vlc || !m3u8)) {
+      // Mac: films/series (.mkv enz.) via de ingebouwde VLC; live (HLS) alleen als de rest faalt
+      o._vlc = true; o._native = false;
+      stopMedia();
+      vlcStart(url);
+    } else if (o._native) {
       v.src = url;
       v.play().catch(function () {});
     } else if (m3u8 && window.Hls && window.Hls.isSupported()) {
@@ -287,6 +378,7 @@
   }
 
   function stopMedia() {
+    vlcStop();
     var v = P.v;
     if (hls) { hls.destroy(); hls = null; }
     v.pause();
@@ -315,6 +407,7 @@
 
   function failed(why) {
     if (!o) return;
+    if (vlcEmbed && !o._vlc) { o._vlc = true; open(o); return; }   // Mac: nog met de ingebouwde VLC proberen
     P.spin.classList.remove('on');
     var x = P.err.querySelector('.dp-err-x'), btns = P.err.querySelector('.dp-err-btns');
     var mkv = /\.(mkv|avi|wmv|flv|divx|xvid|ts)(\?|$)/i.test(o.url);
@@ -427,6 +520,7 @@
   function setFill(on) {
     fill = on;
     P.v.style.objectFit = on ? 'cover' : 'contain';
+    if (VS) vcmd('crop', 0, cropText());
   }
 
   function toast(t) {
@@ -494,12 +588,15 @@
 
   function menuSettings() {
     var v = P.v;
-    menu('Instellingen', [
+    var audio = VS && VS.audio.length > 1 ? [{ label: 'Audio', items: VS.audio.map(function (a) {
+      return { label: a[1], sel: a[0] === VS.audioCur, pick: function () { VS.audioCur = a[0]; vcmd('audio', a[0]); menuSettings(); } };
+    }) }] : [];
+    menu('Instellingen', audio.concat([
       { label: 'Snelheid', chips: ['0,5x', '0,75x', '1x', '1,25x', '1,5x', '2x'], sel: [0.5, 0.75, 1, 1.25, 1.5, 2].indexOf(v.playbackRate),
         pick: function (i) { v.playbackRate = [0.5, 0.75, 1, 1.25, 1.5, 2][i]; toast('Snelheid ' + v.playbackRate + 'x'); menuSettings(); } },
       { label: 'Beeld', chips: ['Passend', 'Vullen'], sel: fill ? 1 : 0, pick: function (i) { setFill(i === 1); menuSettings(); } },
       { label: 'Sneltoetsen', note: 'Spatie pauze  ·  ← → 10 sec  ·  ↑ ↓ volume  ·  F volledig scherm  ·  M geluid  ·  N volgende  ·  P vorige  ·  Esc terug' }
-    ]);
+    ]));
   }
 
   /* ---------- toetsenbord ---------- */
