@@ -4,9 +4,16 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      apparaat:
+        description: 'Wat bouwen? (Mac en iPhone kosten veel minuten)'
+        type: choice
+        default: alle
+        options: [alle, android, samsung, iphone, windows, mac]
 
 jobs:
   build:
+    if: github.event_name == 'push' || inputs.apparaat == 'alle' || inputs.apparaat == 'android'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +42,7 @@ jobs:
           path: StreamBox.apk
 
   samsung:
+    if: github.event_name == 'push' || inputs.apparaat == 'alle' || inputs.apparaat == 'samsung'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +57,7 @@ jobs:
           path: StreamBox.wgt
 
   ios:
+    if: github.event_name == 'push' || inputs.apparaat == 'alle' || inputs.apparaat == 'iphone'
     runs-on: macos-15-intel  # Apple-chip Macs (macos-latest) zijn vaak bezet
     steps:
       - uses: actions/checkout@v4
@@ -84,6 +93,7 @@ jobs:
           path: StreamBox.ipa
 
   windows:
+    if: github.event_name == 'push' || inputs.apparaat == 'alle' || inputs.apparaat == 'windows'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -112,6 +122,7 @@ jobs:
           path: StreamBox.exe
 
   macos:
+    if: github.event_name == 'push' || inputs.apparaat == 'alle' || inputs.apparaat == 'mac'
     runs-on: macos-15-intel  # Apple-chip Macs (macos-latest) zijn vaak bezet
     env:
       APP: desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/StreamBox.app
