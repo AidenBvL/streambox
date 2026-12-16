@@ -154,7 +154,11 @@
     v.addEventListener('timeupdate', tick);
     v.addEventListener('progress', paintBuf);
     v.addEventListener('ended', function () { if (o && !o.live) { var k = o.key; window.__native.ended(k); } });
-    v.addEventListener('error', function () { failed('Het formaat of de codec wordt niet ondersteund.'); });
+    v.addEventListener('error', function () {
+      // Mac: lukte de ingebouwde Apple-speler niet? dan nog via hls.js proberen
+      if (o && o._native && window.Hls && window.Hls.isSupported()) { o._native = false; o._noNative = true; open(o); return; }
+      failed('Het formaat of de codec wordt niet ondersteund.');
+    });
     v.addEventListener('loadedmetadata', function () {
       if (o && o.startMs && isFinite(v.duration)) v.currentTime = o.startMs / 1000;
       applySubStyle();
@@ -249,7 +253,13 @@
     Array.prototype.slice.call(v.querySelectorAll('track')).forEach(function (t) { t.remove(); });
 
     var url = o.url;
-    if (/\.m3u8(\?|$)/i.test(url) && window.Hls && window.Hls.isSupported()) {
+    var m3u8 = /\.m3u8(\?|$)/i.test(url);
+    // Mac: HLS via Apple's eigen speler (AVFoundation, net als op de iPhone): kent meer codecs dan hls.js
+    o._native = m3u8 && !o._noNative && D && D.platform === 'mac' && !!v.canPlayType('application/vnd.apple.mpegurl');
+    if (o._native) {
+      v.src = url;
+      v.play().catch(function () {});
+    } else if (m3u8 && window.Hls && window.Hls.isSupported()) {
       var hcfg = { enableWorker: true, lowLatencyMode: false, maxBufferLength: 30 };
       if (T) hcfg.loader = proxyLoader();   // in de Windows-app via de eigen tussenschakel
       hls = new window.Hls(hcfg);
