@@ -71,6 +71,7 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
     private var sleepTimer: Timer?
     private var sleepEnd: Date?
     private var lastReport = Date.distantPast
+    private var lastProgress = Date()   // live: laatste moment dat de tijd verderliep
     private var fillMode = false
     private var subDelayMs = 0
     private var rate: Float = 1
@@ -146,6 +147,20 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
         view.addGestureRecognizer(pinch)
 
         if let url = currentURL { load(url: url, title: titleText, subtitle: subtitleText, startMs: startMs) }
+
+        // live loopt soms vast (server verbreekt na ~10 min): staat de tijd 15 sec stil, dan opnieuw verbinden
+        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] t in
+            guard let self = self else { t.invalidate(); return }
+            guard self.isLive, self.view.window != nil, self.mediaPlayer.state != .paused, Date().timeIntervalSince(self.lastProgress) > 15 else { return }
+            self.reconnect()
+        }
+    }
+
+    private func reconnect() {
+        guard let url = currentURL else { return }
+        lastProgress = Date()
+        showToast("Opnieuw verbinden…")
+        startMedia(url)
     }
 
     override func viewDidLayoutSubviews() {
@@ -186,6 +201,7 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
     }
 
     private func startMedia(_ url: URL) {
+        lastProgress = Date()
         let media = VLCMedia(url: url)
         media.addOption(":network-caching=2000")
         mediaPlayer.media = media
@@ -958,6 +974,8 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
             hideTimer?.invalidate()
         case .buffering, .opening:
             if !mediaPlayer.isPlaying { setSpinner(true) }
+        case .ended where isLive:
+            reconnect()   // live hoort niet te eindigen: verbinding was verbroken
         case .ended:
             if !finished {
                 finished = true
@@ -974,6 +992,7 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
     }
 
     func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        lastProgress = Date()
         setSpinner(false)
         let pos = currentMs(), dur = durationMs()
 

@@ -156,7 +156,10 @@
     });
     v.addEventListener('timeupdate', tick);
     v.addEventListener('progress', paintBuf);
-    v.addEventListener('ended', function () { if (o && !o.live) { var k = o.key; window.__native.ended(k); } });
+    v.addEventListener('ended', function () {
+      if (o && o.live) { reconnect(); return; }   // live hoort niet te eindigen: verbinding was verbroken
+      if (o) window.__native.ended(o.key);
+    });
     v.addEventListener('error', function () {
       // Mac: lukte de ingebouwde Apple-speler niet? dan nog via hls.js proberen
       if (o && o._native && window.Hls && window.Hls.isSupported()) { o._native = false; o._noNative = true; open(o); return; }
@@ -198,6 +201,13 @@
     }, { passive: true });
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('fullscreenchange', function () { P.full.innerHTML = document.fullscreenElement ? I.exitfull : I.full; });
+    // live loopt soms vast (server verbreekt na ~10 min): staat de tijd 15 sec stil terwijl hij speelt, dan opnieuw verbinden
+    var lastT = -1, movedAt = Date.now();
+    setInterval(function () {
+      if (!o || !o.live || !P.err.classList.contains('hidden')) { movedAt = Date.now(); return; }
+      if (v.paused || v.currentTime !== lastT) { lastT = v.currentTime; movedAt = Date.now(); return; }
+      if (Date.now() - movedAt > 15000) reconnect();
+    }, 3000);
     setInterval(function () { var d = new Date(); P.clock.textContent = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }, 5000);
     if (D) D.vlcAvailable().then(function (ok) { P.vlcOk = ok; });
   }
@@ -401,6 +411,12 @@
       P.root.classList.remove('closing');
     }, 220);
     window.__native.closed(k);
+  }
+
+  function reconnect() {
+    if (!o) return;
+    toast('Opnieuw verbinden…');
+    open(o);   // zelfde zender, zelfde speler (Apple, hls.js of VLC)
   }
 
   function goNext() { report(); P.up.classList.add('hidden'); window.__native.next(); }
