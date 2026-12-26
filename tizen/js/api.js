@@ -30,6 +30,22 @@ function httpJson(url, timeoutMs) {
   });
 }
 
+// een stukje van een bestand ophalen; x geeft de aanvraag terug zodat hij afgebroken kan worden
+function httpRange(url, from, size, started) {
+  return new Promise(function (resolve, reject) {
+    var x = new XMLHttpRequest();
+    started(x);
+    x.open('GET', url, true);
+    x.responseType = 'arraybuffer';
+    x.setRequestHeader('Range', 'bytes=' + from + '-' + (from + size - 1));
+    // server negeert de vraag om een stukje? niet de hele film binnenhalen
+    x.onreadystatechange = function () { if (x.readyState === 2 && x.status !== 206) x.abort(); };
+    x.onload = function () { if (x.status === 206) resolve(new Uint8Array(x.response)); else reject(new Error('Server gaf HTTP ' + x.status)); };
+    x.onerror = x.onabort = function () { reject(new Error('Ophalen mislukt')); };
+    x.send();
+  });
+}
+
 function b64(s) {
   if (!s) return '';
   try { return decodeURIComponent(escape(atob(s))); } catch (e) { return s; }

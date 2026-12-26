@@ -11,8 +11,8 @@ android {
         applicationId = "nl.aiden.streambox"
         minSdk = 21
         targetSdk = 34
-        versionCode = 131
-        versionName = "1.3.1"
+        versionCode = 132
+        versionName = "1.3.2"
     }
 
     // vaste sleutel: zo kun je een nieuwe versie over de oude heen installeren

@@ -463,6 +463,7 @@ var Player = (function () {
         if (at[k].enabled) curAudio = k;
       }
     }
+    if (hasAV) fromFile();
     // voorkeuren toepassen
     if (settings.audioLang) {
       for (var x = 0; x < tracks.audio.length; x++) if (tracks.audio[x].lang === settings.audioLang && x !== curAudio) { selectAudio(x, false); break; }
@@ -470,6 +471,45 @@ var Player = (function () {
     var pick = -1;
     if (settings.subLang) for (var y = 0; y < tracks.text.length; y++) if (sameLang(tracks.text[y].lang, settings.subLang)) { pick = y; break; }
     selectText(pick, false);
+  }
+
+  // talen die vooraf uit het bestand zelf zijn gelezen (scanFile) bij de sporen van de tv zetten
+  function fromFile() {
+    var list = o.fileSubs || (o.key && Store.get('tf_' + o.key, null)) || [], tv = tracks.text, found;
+    // de tv slaat soms sporen over: dan alleen op nummer, en alleen als alle nummers kloppen
+    if (list.length === tv.length) found = list;
+    else found = tv.map(function (t) { return list.filter(function (f) { return f.i === t.index; })[0]; });
+    var fits = found.every(function (f, j) { return f && (unknownLang(tv[j].lang) || unknownLang(f.lang) || sameLang(tv[j].lang, f.lang)); });
+    if (!fits) return;
+    tv.forEach(function (t, j) {
+      if (found[j].pic && !t.extra) t.extra = 'plaatjes';
+      t.pic = found[j].pic;
+      if (!unknownLang(t.lang) || unknownLang(found[j].lang)) return;
+      t.lang = found[j].lang; t.label = langLabel(t.lang, j + 1, 'Spoor');
+      if (found[j].seen) t.extra = 'herkend';
+    });
+  }
+  // Eenmalig per film, vóór het afspelen: zo is er nooit een tweede verbinding naast de video (veel abonnementen staan er één toe).
+  // Geeft null als er niets te doen is; duurt hooguit 8 sec en gaat bij elke fout gewoon door naar de film.
+  function scanFile(job) {
+    if (!hasAV || job.live || !job.key || !/\.mkv(\?|$)/i.test(job.url) || Store.get('tf_' + job.key, null)) return null;
+    return new Promise(function (done) {
+      var out = [], x = null, over = false;
+      function end() {
+        if (over) return;
+        over = true;
+        clearTimeout(limit);
+        if (x) x.abort();
+        job.fileSubs = out;
+        done();
+      }
+      var limit = setTimeout(end, 8000);
+      job.stopScan = end;
+      Mkv.subtitles(function (from, size) {
+        if (over) return Promise.reject(new Error('gestopt'));
+        return httpRange(job.url, from, size, function (r) { x = r; });
+      }, out).then(function () { if (!over) Store.set('tf_' + job.key, out); x = null; end(); }, end);
+    });
   }
 
   function selectText(k, remember) {
@@ -501,7 +541,7 @@ var Player = (function () {
   // De tv geeft alleen tekst van het gekozen spoor. Staan de ondertitels uit, dan luisteren we ongemerkt
   // om de beurt naar de sporen zonder taal; showSub tekent dan niets.
   function known() { return (o && o.key && Store.get('tl_' + o.key, null)) || {}; }
-  function canLearn(t) { return !t.cues && unknownLang(t.lang) && !/PGS|DVB|VOB/i.test(t.extra); }   // plaatjes hebben geen tekst
+  function canLearn(t) { return !t.cues && !t.pic && unknownLang(t.lang) && !/PGS|DVB|VOB/i.test(t.extra); }   // plaatjes hebben geen tekst
   function nextProbe() {
     var from = probe ? probe.k + 1 : 0, n = tracks.text.length, was = probe;
     probe = null;
@@ -693,6 +733,7 @@ var Player = (function () {
   }
 
   function stopMedia() {
+    if (o && o.stopScan) o.stopScan();
     clearInterval(timers.save); clearTimeout(timers.seek); clearInterval(timers.next); clearTimeout(timers.osd);
     pendingSeek = 0;
     clearInterval(timers.subTick);
@@ -900,9 +941,16 @@ var Player = (function () {
       document.documentElement.classList.add('playing');
       buildControls();
       setMode('hidden');
-      try {
-        if (hasAV) avOpen(opts.url, opts.startMs); else htmlOpen(opts.url, opts.startMs);
-      } catch (e) { fail('Speler-fout: ' + e.message); return; }
+      var scan = scanFile(opts);
+      function start() {
+        if (o !== opts) return true;   // intussen gestopt of andere video
+        try {
+          if (hasAV) avOpen(opts.url, opts.startMs); else htmlOpen(opts.url, opts.startMs);
+        } catch (e) { fail('Speler-fout: ' + e.message); return false; }
+        return true;
+      }
+      if (scan) { buffering(true); scan.then(start); }
+      else if (!start()) return;
       timers.subTick = setInterval(subTick, 200);
       timers.save = setInterval(function () { if (playing) savePos(); }, 5000);
       diagStart();

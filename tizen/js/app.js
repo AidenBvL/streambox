@@ -1016,7 +1016,7 @@
       rows.push(['Bron', 'M3U-playlist']);
       if (account && account.counts) rows.push(['Inhoud', account.counts]);
     }
-    rows.push(['App-versie', 'StreamBox 1.3.1']);
+    rows.push(['App-versie', 'StreamBox 1.3.2']);
     var info = '<div class="info">';
     rows.forEach(function (r) {
       info += '<div class="kv"><span>' + escHtml(r[0]) + '</span><b>' + escHtml(r[1]) + '</b></div>';

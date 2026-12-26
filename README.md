@@ -6,7 +6,7 @@ IPTV-app voor **Samsung (Tizen)** en **Android TV** (bijv. Sony Bravia), met dez
 - Kijkgeschiedenis, verder kijken, gezien-vinkjes, favorieten
 - Speler met vorige/volgende aflevering, ondertiteling (taal, vertraging, opmaak), audiospoor, beeldverhouding, slaaptimer
 - Tijdelijke ondertitels van internet bij films en series (de titel gaat dan naar de openbare diensten van Stremio); ze verdwijnen zodra je stopt met kijken
-- Ondertitels zonder taal: de tv herkent de taal aan de tekst
+- Ondertitels zonder taal: de tv leest bij .mkv vooraf een paar regels van elk spoor en herkent de taal aan de tekst
 - iPhone: eigen afstandsbediening voor de Chromecast, met volume
 - Xtream Codes of M3U (met XMLTV-gids via `url-tvg`)
 
