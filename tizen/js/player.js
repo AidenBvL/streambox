@@ -36,6 +36,7 @@ var Player = (function () {
   var timers = { osd: 0, seek: 0, save: 0, sub: 0, next: 0, sleep: 0, clock: 0, subTick: 0 };
   var curAt = 0;                  // wanneer curMs voor het laatst veranderde
   var probe = null;               // {k, left}: spoor waarvan de taal ongemerkt wordt bepaald
+  var retry = null;               // {k, at}: tekstspoor dat nog gekozen moet worden zodra de video loopt
   var nextLeft = 0, nextBtn = 0;
   var sleepEnd = 0;
   var settings = Store.get('player', {});
@@ -274,7 +275,7 @@ var Player = (function () {
   function subtitlePanel() {
     var items = [{ label: 'Uit', sel: curText === -1, keep: true, action: function () { selectText(-1, true); markSel(); } }];
     tracks.text.forEach(function (t, k) {
-      items.push({ label: t.label + (t.extra ? '  ·  ' + t.extra : ''), sel: curText === k, keep: true,
+      items.push({ label: t.label + (canLearn(t) && hasAV ? '  ·  ' + learnState(t) : t.extra ? '  ·  ' + t.extra : ''), sel: curText === k, keep: true,
         action: function () { selectText(k, true); markSel(); } });
     });
     var nTracks = items.length;
@@ -473,13 +474,13 @@ var Player = (function () {
 
   function selectText(k, remember) {
     curText = k;
-    probe = null;
+    probe = retry = null;
     clearSubs();
     var own = k > -1 && !!tracks.text[k].cues;   // online ondertitel: tekenen we zelf (subTick)
     if (hasAV) {
       try {
         if (k === -1 || own) webapis.avplay.setSilentSubtitle(true);
-        else { webapis.avplay.setSelectTrack('TEXT', tracks.text[k].index); webapis.avplay.setSilentSubtitle(false); }
+        else avText(k);
       } catch (e) {}
     } else {
       var tt = video.textTracks || [];
@@ -489,26 +490,36 @@ var Player = (function () {
     if (k === -1) nextProbe();
   }
 
+  // Samsung weigert een spoor zolang de video nog niet echt loopt: dan straks opnieuw (subTick)
+  function avText(k) {
+    retry = null;
+    try { webapis.avplay.setSelectTrack('TEXT', tracks.text[k].index); } catch (e) { retry = { k: k, at: curMs }; }
+    try { webapis.avplay.setSilentSubtitle(false); } catch (e2) {}
+  }
+
   /* ---------------- taal herkennen aan de tekst ---------------- */
   // De tv geeft alleen tekst van het gekozen spoor. Staan de ondertitels uit, dan luisteren we ongemerkt
   // om de beurt naar de sporen zonder taal; showSub tekent dan niets.
   function known() { return (o && o.key && Store.get('tl_' + o.key, null)) || {}; }
   function canLearn(t) { return !t.cues && unknownLang(t.lang) && !/PGS|DVB|VOB/i.test(t.extra); }   // plaatjes hebben geen tekst
   function nextProbe() {
-    var from = probe ? probe.k + 1 : 0, n = tracks.text.length;
-    var was = probe;
+    var from = probe ? probe.k + 1 : 0, n = tracks.text.length, was = probe;
     probe = null;
     if (!hasAV || curText !== -1) return;
     for (var i = 0; i < n; i++) {
       var k = (from + i) % n, t = tracks.text[k];
-      if (!canLearn(t) || (t.tries || 0) >= 4) continue;
+      if (!canLearn(t)) continue;
       t.tries = (t.tries || 0) + 1;
-      probe = { k: k, left: 60 };   // na 60 sec kijken zonder uitslag: volgende spoor
-      if (was && was.k === k) return;
-      try { webapis.avplay.setSelectTrack('TEXT', t.index); webapis.avplay.setSilentSubtitle(false); } catch (e) {}
+      probe = { k: k, left: 60 * t.tries };   // geen uitslag: volgende spoor, en elke ronde langer luisteren (film kan stil beginnen)
+      if (!was || was.k !== k) retry = { k: k, at: curMs };
       return;
     }
+    retry = null;
     if (was) { try { webapis.avplay.setSilentSubtitle(true); } catch (e2) {} }
+  }
+  function learnState(t) {
+    var n = (t.sample || '').split(/\s+/).filter(Boolean).length;
+    return n ? n + ' woorden gelezen' : 'nog geen tekst gelezen';
   }
   function learn(k, text) {
     var t = tracks.text[k];
@@ -527,6 +538,7 @@ var Player = (function () {
   }
   // elke 200 ms: online ondertitel tekenen (de tv meldt de tijd maar af en toe, dus ertussen zelf doortellen)
   function subTick() {
+    if (retry && playing && curMs !== retry.at) avText(retry.k);
     if (probe && playing && (probe.left -= 0.2) <= 0) nextProbe();
     var t = tracks.text[curText];
     if (!t || !t.cues) return;
@@ -685,7 +697,7 @@ var Player = (function () {
     pendingSeek = 0;
     clearInterval(timers.subTick);
     clearSubs();
-    tracks = { audio: [], text: [] }; curText = -1; probe = null;   // ook de online ondertitels weg
+    tracks = { audio: [], text: [] }; curText = -1; probe = retry = null;   // ook de online ondertitels weg
     if (hasAV) {
       try { webapis.avplay.stop(); webapis.avplay.close(); } catch (e) {}
       avObj.style.display = 'none';
