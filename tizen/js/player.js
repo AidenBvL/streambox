@@ -9,7 +9,8 @@
  *   url, title, sub, live, startMs, key,
  *   onClose(msg, title),              // terug naar app (msg = foutmelding of info)
  *   hasPrev, hasNext, prevLabel, nextLabel, onPrev(), onNext(),   // series
- *   onZap(delta), channels: {items, index, onSelect(i)}          // live
+ *   onZap(delta), channels: {items, index, onSelect(i)},         // live
+ *   find: {type, name, year, season, episode}                    // online ondertitels zoeken (zie subs.js)
  * }
  */
 var Player = (function () {
@@ -32,7 +33,9 @@ var Player = (function () {
   var curText = -1, curAudio = -1;
   var pendingSeek = 0, seekStreak = 0, lastSeekAt = 0;
   var liveProg = null;            // {start, end} van huidig programma
-  var timers = { osd: 0, seek: 0, save: 0, sub: 0, next: 0, sleep: 0, clock: 0 };
+  var timers = { osd: 0, seek: 0, save: 0, sub: 0, next: 0, sleep: 0, clock: 0, subTick: 0 };
+  var curAt = 0;                  // wanneer curMs voor het laatst veranderde
+  var probe = null;               // {k, left}: spoor waarvan de taal ongemerkt wordt bepaald
   var nextLeft = 0, nextBtn = 0;
   var sleepEnd = 0;
   var settings = Store.get('player', {});
@@ -75,11 +78,13 @@ var Player = (function () {
     return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
   }
   function hhmm(d) { return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  function unknownLang(code) { return !code || /^(und|unk|unknown|mis|mul|zxx)$/.test(code); }
+  function sameLang(a, b) { return !!a && !!b && (a === b || (!!LANG[a] && LANG[a] === LANG[b])); }
   function langCode(code) { return String(code || '').toLowerCase().split(/[-_]/)[0]; }
   function langLabel(code, n, kind) {
     code = langCode(code);
     if (LANG[code]) return LANG[code];
-    if (code && code !== 'und' && code !== 'unknown') return code.toUpperCase();
+    if (!unknownLang(code)) return code.toUpperCase();
     return 'Onbekende taal (' + kind.toLowerCase() + ' ' + n + ')';
   }
   // korte code voor op de CC-knop, bijv. NL / EN
@@ -151,7 +156,7 @@ var Player = (function () {
     for (var i = 0; i < controls.length; i++) {
       var c = controls[i];
       if (c.id === 'pp') { c.icon = playing ? '❚❚' : '▶'; c.label = playing ? 'Pauze' : 'Afspelen'; }
-      if (c.id === 'sub') c.badge = curText > -1 ? (SHORT[tracks.text[curText].label] || 'aan') : '';
+      if (c.id === 'sub') c.badge = curText > -1 ? (SHORT[LANG[tracks.text[curText].lang]] || 'aan') : '';
       if (c.id === 'sleep') c.badge = sleepEnd ? Math.max(1, Math.ceil((sleepEnd - Date.now()) / 60000)) + ' min' : '';
       els[i].children[0].textContent = c.icon;
       els[i].children[1].textContent = c.label + (c.badge ? ' · ' + c.badge : '');
@@ -233,7 +238,7 @@ var Player = (function () {
     box.innerHTML = '';
     panel.items.forEach(function (it, k) {
       var d = document.createElement('div');
-      d.className = 'pitem' + (k === panel.i ? ' focus' : '') + (it.sel ? ' sel' : '') + (it.setting ? ' setting' : '');
+      d.className = 'pitem' + (k === panel.i ? ' focus' : '') + (it.sel ? ' sel' : '') + (it.setting ? ' setting' : '') + (it.online ? ' online' : '');
       d.textContent = it.label;
       box.appendChild(d);
     });
@@ -273,6 +278,7 @@ var Player = (function () {
         action: function () { selectText(k, true); markSel(); } });
     });
     var nTracks = items.length;
+    if (o.find) items.push({ label: '🌐  Online zoeken…', keep: true, action: onlinePanel });
     function markSel() { for (var i = 0; i < nTracks; i++) panel.items[i].sel = (i === curText + 1); renderControls(); }
     function setting(textFn, adjust) {
       var it = { keep: true, setting: true, adjust: function (d) { adjust(d); it.label = textFn(); } };
@@ -291,10 +297,36 @@ var Player = (function () {
     items.push(setting(function () { return 'Positie:  ◀  ' + settings.subPos + '  ▶'; }, function (d) { cycleSetting('subPos', SUBPOS, d); }));
     var note = tracks.text.length
       ? 'Kies een taal met OK. Pas instellingen aan met ◀ ▶. OK op Vertraging zet hem terug op 0. Positief = ondertitels later, negatief = eerder.'
-      : 'Deze stream bevat geen ondertitelsporen. Ondertitels moeten in de video zelf zitten (vaak bij .mkv).';
+      : 'Deze stream bevat geen ondertitels.' + (o.find ? ' Zoek ze online: ze worden alleen tijdens het kijken gebruikt en niet bewaard.' : '');
+    if (tracks.text.some(canLearn)) note = 'De taal van onbekende sporen wordt tijdens het kijken herkend aan de tekst. ' + note;
     openPanel('Ondertiteling', items, note);
     if (curText > -1) panel.i = curText + 1;
     renderPanel();
+  }
+  // tijdelijke ondertitels: staan alleen in het geheugen en zijn weg zodra de video stopt (stopMedia)
+  function onlinePanel() {
+    var job = o, mine;
+    function step(title, items, note) { openPanel(title, items, note); mine = panel; }
+    function here() { return o === job && mode === 'panel' && panel === mine; }   // nog hetzelfde paneel open?
+    function failed(e) {
+      if (here()) step('Online ondertitels', [{ label: 'Opnieuw proberen', keep: true, action: onlinePanel }, { label: 'Terug', keep: true, action: subtitlePanel }], e.message);
+    }
+    step('Online ondertitels', [{ label: 'Zoeken…', keep: true }]);
+    Subs.search(job.find).then(function (r) {
+      if (!here()) return;
+      if (!r.list.length) throw new Error('Geen Nederlandse of Engelse ondertitels gevonden voor ' + r.found + '.');
+      step('Online ondertitels', r.list.map(function (it) {
+        return { label: it.label + (it.detail ? '  ·  ' + it.detail : ''), online: true, keep: true, action: function () {
+          step('Online ondertitels', [{ label: 'Downloaden…', keep: true }]);
+          Subs.load(it).then(function (cues) {
+            if (o !== job) return;
+            tracks.text.push({ index: -1, lang: it.lang, label: it.label + ' (online)', cues: cues });
+            selectText(tracks.text.length - 1, true);
+            if (here()) subtitlePanel();
+          }).catch(failed);
+        } };
+      }), 'Gevonden: ' + r.found + '. Loopt de tekst niet gelijk? Kies een andere versie of pas de vertraging aan.');
+    }).catch(failed);
   }
   function audioPanel() {
     var items = tracks.audio.map(function (t, k) {
@@ -402,8 +434,13 @@ var Player = (function () {
         try { ex = JSON.parse(t.extra_info); } catch (e) {}
         var lang = ex.track_lang || ex.language || ex.lang || '';
         if (t.type === 'AUDIO') tracks.audio.push({ index: t.index, lang: langCode(lang), label: langLabel(lang, tracks.audio.length + 1, 'Spoor') });
-        else if (t.type === 'TEXT') tracks.text.push({ index: t.index, lang: langCode(lang),
-          label: langLabel(lang, tracks.text.length + 1, 'Spoor'), extra: ex.fourCC && ex.fourCC !== 'UNKNOWN' ? String(ex.fourCC) : '' });
+        else if (t.type === 'TEXT') {
+          var name = ex.label || ex.track_name || ex.title || '', code = langCode(lang);
+          // geen taal opgegeven? dan de naam van het spoor, of wat vorige keer uit de tekst is herkend
+          if (unknownLang(code)) code = Subs.fromName(name) || known()[t.index] || '';
+          tracks.text.push({ index: t.index, lang: code,
+          label: unknownLang(code) && name ? name : langLabel(code, tracks.text.length + 1, 'Spoor'), extra: ex.fourCC && ex.fourCC !== 'UNKNOWN' ? String(ex.fourCC) : '' });
+        }
       }
       // welk audiospoor speelt nu?
       try {
@@ -430,16 +467,18 @@ var Player = (function () {
       for (var x = 0; x < tracks.audio.length; x++) if (tracks.audio[x].lang === settings.audioLang && x !== curAudio) { selectAudio(x, false); break; }
     }
     var pick = -1;
-    if (settings.subLang) for (var y = 0; y < tracks.text.length; y++) if (tracks.text[y].lang === settings.subLang) { pick = y; break; }
+    if (settings.subLang) for (var y = 0; y < tracks.text.length; y++) if (sameLang(tracks.text[y].lang, settings.subLang)) { pick = y; break; }
     selectText(pick, false);
   }
 
   function selectText(k, remember) {
     curText = k;
+    probe = null;
     clearSubs();
+    var own = k > -1 && !!tracks.text[k].cues;   // online ondertitel: tekenen we zelf (subTick)
     if (hasAV) {
       try {
-        if (k === -1) webapis.avplay.setSilentSubtitle(true);
+        if (k === -1 || own) webapis.avplay.setSilentSubtitle(true);
         else { webapis.avplay.setSelectTrack('TEXT', tracks.text[k].index); webapis.avplay.setSilentSubtitle(false); }
       } catch (e) {}
     } else {
@@ -447,6 +486,54 @@ var Player = (function () {
       for (var i = 0; i < tt.length; i++) tt[i].mode = i === k ? 'showing' : 'disabled';
     }
     if (remember) { settings.subLang = k === -1 ? '' : (tracks.text[k].lang || ''); saveSettings(); }
+    if (k === -1) nextProbe();
+  }
+
+  /* ---------------- taal herkennen aan de tekst ---------------- */
+  // De tv geeft alleen tekst van het gekozen spoor. Staan de ondertitels uit, dan luisteren we ongemerkt
+  // om de beurt naar de sporen zonder taal; showSub tekent dan niets.
+  function known() { return (o && o.key && Store.get('tl_' + o.key, null)) || {}; }
+  function canLearn(t) { return !t.cues && unknownLang(t.lang) && !/PGS|DVB|VOB/i.test(t.extra); }   // plaatjes hebben geen tekst
+  function nextProbe() {
+    var from = probe ? probe.k + 1 : 0, n = tracks.text.length;
+    var was = probe;
+    probe = null;
+    if (!hasAV || curText !== -1) return;
+    for (var i = 0; i < n; i++) {
+      var k = (from + i) % n, t = tracks.text[k];
+      if (!canLearn(t) || (t.tries || 0) >= 4) continue;
+      t.tries = (t.tries || 0) + 1;
+      probe = { k: k, left: 60 };   // na 60 sec kijken zonder uitslag: volgende spoor
+      if (was && was.k === k) return;
+      try { webapis.avplay.setSelectTrack('TEXT', t.index); webapis.avplay.setSilentSubtitle(false); } catch (e) {}
+      return;
+    }
+    if (was) { try { webapis.avplay.setSilentSubtitle(true); } catch (e2) {} }
+  }
+  function learn(k, text) {
+    var t = tracks.text[k];
+    if (!t || !text || !canLearn(t) || text === t.lastLine) return;
+    t.lastLine = text;
+    t.sample = ((t.sample || '') + '\n' + text).slice(-3000);
+    var code = Subs.detect(t.sample);
+    if (!code) return;
+    t.lang = code; t.label = LANG[code]; t.extra = 'herkend';
+    if (o.key) { var m = known(); m[t.index] = code; Store.set('tl_' + o.key, m); }
+    if (k === curText) { settings.subLang = code; saveSettings(); }                       // zelf gekozen spoor
+    else if (sameLang(code, settings.subLang)) selectText(k, false);                      // dit is de voorkeurstaal: meteen aan
+    else nextProbe();
+    if (mode === 'panel' && panel.title === 'Ondertiteling') { var i = panel.i; subtitlePanel(); panel.i = i; renderPanel(); }
+    renderControls();
+  }
+  // elke 200 ms: online ondertitel tekenen (de tv meldt de tijd maar af en toe, dus ertussen zelf doortellen)
+  function subTick() {
+    if (probe && playing && (probe.left -= 0.2) <= 0) nextProbe();
+    var t = tracks.text[curText];
+    if (!t || !t.cues) return;
+    var text = Subs.at(t.cues, curMs + (playing ? Math.min(1000, Date.now() - curAt) : 0) - subDelay);
+    if (text === t.shown) return;
+    t.shown = text;
+    paintSub(3600000, text);
   }
   function selectAudio(k, remember) {
     if (!tracks.audio[k]) return;
@@ -460,6 +547,7 @@ var Player = (function () {
     clearTimeout(timers.sub);
     subQueue.forEach(clearTimeout); subQueue = [];
     $('subs').innerHTML = '';
+    if (tracks.text[curText]) tracks.text[curText].shown = '';
   }
   function paintSub(duration, text) {
     var box = $('subs');
@@ -470,8 +558,9 @@ var Player = (function () {
     timers.sub = setTimeout(function () { box.innerHTML = ''; }, d > 0 ? d : 4000);
   }
   function showSub(duration, text) {
-    if (curText === -1) return;
     text = String(text || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim();
+    learn(curText > -1 ? curText : probe ? probe.k : -1, text);
+    if (curText === -1 || tracks.text[curText].cues) return;
     if (ownDelay && subDelay > 0) {
       var t = setTimeout(function () { paintSub(duration, text); }, subDelay);
       subQueue.push(t);
@@ -553,7 +642,7 @@ var Player = (function () {
     webapis.avplay.setListener({
       onbufferingstart: function () { buffering(true); },
       onbufferingcomplete: function () { buffering(false); },
-      oncurrentplaytime: function (ms) { curMs = ms; playTick(ms); if (mode === 'osd') renderOsd(); },
+      oncurrentplaytime: function (ms) { if (ms !== curMs) curAt = Date.now(); curMs = ms; playTick(ms); if (mode === 'osd') renderOsd(); },
       onstreamcompleted: onEnded,
       onsubtitlechange: function (duration, text) { showSub(duration, text); },
       onerror: function (err) { fail('Afspeelfout: ' + err); }
@@ -578,6 +667,7 @@ var Player = (function () {
     video.onplaying = function () { buffering(false); playing = true; if (!started) { started = true; onReady(); } renderOsd(); };
     video.ontimeupdate = function () {
       curMs = video.currentTime * 1000;
+      curAt = Date.now();
       playTick(curMs);
       durMs = isFinite(video.duration) ? video.duration * 1000 : 0;
       if (mode === 'osd') renderOsd();
@@ -593,7 +683,9 @@ var Player = (function () {
   function stopMedia() {
     clearInterval(timers.save); clearTimeout(timers.seek); clearInterval(timers.next); clearTimeout(timers.osd);
     pendingSeek = 0;
+    clearInterval(timers.subTick);
     clearSubs();
+    tracks = { audio: [], text: [] }; curText = -1; probe = null;   // ook de online ondertitels weg
     if (hasAV) {
       try { webapis.avplay.stop(); webapis.avplay.close(); } catch (e) {}
       avObj.style.display = 'none';
@@ -659,7 +751,7 @@ var Player = (function () {
             if (d > 0) webapis.avplay.jumpForward(d, ok, err); else webapis.avplay.jumpBackward(-d, ok, err);
           } else video.currentTime = Math.max(0, video.currentTime + d / 1000);
         } catch (e) {}
-        curMs += d;
+        curMs += d; curAt = Date.now();
       }
       renderOsd(); armHide();
     }, 800);
@@ -799,6 +891,7 @@ var Player = (function () {
       try {
         if (hasAV) avOpen(opts.url, opts.startMs); else htmlOpen(opts.url, opts.startMs);
       } catch (e) { fail('Speler-fout: ' + e.message); return; }
+      timers.subTick = setInterval(subTick, 200);
       timers.save = setInterval(function () { if (playing) savePos(); }, 5000);
       diagStart();
       clearInterval(timers.clock);

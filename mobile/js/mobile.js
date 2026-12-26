@@ -125,7 +125,10 @@
     if ($('sheet').classList.contains('hidden')) return;
     $('sheet-bg').className = 'closing';
     $('sheet').className = 'closing';
-    setTimeout(function () { $('sheet-bg').className = 'hidden'; $('sheet').className = 'hidden'; }, 230);
+    setTimeout(function () {
+      if ($('sheet').className !== 'closing') return;   // intussen al een nieuw paneel geopend
+      $('sheet-bg').className = 'hidden'; $('sheet').className = 'hidden';
+    }, 230);
   }
   $('sheet-bg').onclick = closeSheet;
 
@@ -272,7 +275,9 @@
     ti.classList.remove('swap'); void ti.offsetWidth; ti.classList.add('swap');
     $('greet').textContent = t === 'live' ? greeting() : '';
     $('cat-btn').classList.toggle('hidden', t === 'search' || t === 'more');
-    $('search-bar').classList.toggle('hidden', t !== 'search');
+    $('search-bar').classList.toggle('hidden', t === 'more');
+    if (t === 'search') $('in-search').placeholder = 'Alle zenders, films en series…';
+    else setCatQuery('');
     $('list').scrollTop = 0;
     $('topbar').classList.remove('scrolled');
     if (t === 'search') { renderSearch(); return; }
@@ -332,6 +337,8 @@
   function selectCat(t, c) {
     cat[t] = c.id;
     Store.set('m_cat', cat);
+    setCatQuery('');
+    $('in-search').placeholder = 'Zoek in ' + c.name + '…';
     $('cat-name').textContent = c.name;
     loadItems(t, c);
   }
@@ -374,15 +381,40 @@
     return wrap;
   }
 
+  // zoeken binnen de geopende categorie ("Zoeken" onderin zoekt overal)
+  var catQ = '';
+  function setCatQuery(q) {
+    clearTimeout(searchT);
+    catQ = q;
+    $('in-search').value = q;
+    $('search-clear').classList.toggle('hidden', !q);
+  }
+  function searchEverywhere(q) { Store.set('m_q', q); switchTab('search'); }
+
   function renderItems(t, list, box, catId) {
     box.innerHTML = '';
+    var words = norm(catQ).split(' ').filter(Boolean), total = list.length;
+    if (words.length) list = list.filter(function (it) {
+      var k = norm(it.name);
+      return words.every(function (w) { return k.indexOf(w) > -1; });
+    });
+    if (words.length && total && !list.length) box.appendChild(emptyState('🤷', 'Niets gevonden', '"' + catQ + '" staat niet in ' + $('cat-name').textContent + '.'));
+    if (words.length && total) {
+      var all = el('button', 'more-link', 'Overal zoeken naar "' + catQ + '"'), q = catQ;
+      all.onclick = function () { haptic('select'); searchEverywhere(q); };
+      if (!list.length) { all.style.display = 'block'; all.style.margin = '0 auto'; box.appendChild(all); return; }
+      var ch = el('div', 'section-h', list.length + ' van ' + total);
+      ch.appendChild(all);
+      box.appendChild(ch);
+    }
     if (!list.length) {
       box.appendChild(catId === '__fav' ? emptyState('⭐', 'Nog geen favorieten', t === 'live' ? 'Tik op de ster naast een zender.' : 'Open een titel en tik op de ster.') :
         catId === '__resume' || catId === '__recent' ? emptyState('🍿', 'Nog niets bekeken', 'Wat je kijkt verschijnt hier vanzelf.') :
         emptyState('📭', 'Deze categorie is leeg'));
       return;
     }
-    if (t !== 'live' && catId.indexOf('__') !== 0) {
+    if (words.length) { /* kop staat er al */ }
+    else if (t !== 'live' && catId.indexOf('__') !== 0) {
       var sh = resumeShelf(t);
       if (sh) box.appendChild(sh);
       var hh = el('div', 'section-h', $('cat-name').textContent);
@@ -882,11 +914,17 @@
   $('in-search').addEventListener('input', function () {
     $('search-clear').classList.toggle('hidden', !$('in-search').value);
     clearTimeout(searchT);
-    searchT = setTimeout(runSearch, 300);
+    searchT = setTimeout(searchNow, 300);
   });
-  $('in-search').addEventListener('keydown', function (e) { if (e.key === 'Enter') { rememberQuery($('in-search').value); $('in-search').blur(); } });
-  $('in-search').addEventListener('blur', function () { rememberQuery($('in-search').value); });
-  $('search-clear').onclick = function () { $('in-search').value = ''; $('search-clear').classList.add('hidden'); runSearch(); $('in-search').focus(); };
+  $('in-search').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('in-search').blur(); });
+  $('in-search').addEventListener('blur', function () { if (tab === 'search') rememberQuery($('in-search').value); });
+  $('search-clear').onclick = function () { $('in-search').value = ''; $('search-clear').classList.add('hidden'); searchNow(); $('in-search').focus(); };
+  function searchNow() {
+    if (tab === 'search') { runSearch(); return; }
+    catQ = $('in-search').value;
+    $('list').scrollTop = 0;
+    refresh();
+  }
 
   function runSearch() {
     var q = $('in-search').value;
@@ -1033,7 +1071,7 @@
       row(g2, '🔺', 'rgba(255,140,0,.18)', 'Speelt een video niet af?', 'Gebruik de VLC-knop in de speler' + (window.SBDesktop && window.SBDesktop.platform === 'mac' ? '' : ' (werkt ook met VLC Portable naast de app)'));
     } else {
       row(g2, '📡', 'rgba(61,155,255,.18)', 'AirPlay naar je tv', 'Tik tijdens het afspelen op het AirPlay-icoon');
-      row(g2, '📺', 'rgba(255,90,95,.16)', 'Chromecast', 'Start een video en tik rechtsboven op het cast-icoon; daarna speelt alles op je tv');
+      row(g2, '📺', 'rgba(255,90,95,.16)', 'Chromecast', 'Tik om je tv te kiezen; daarna is je telefoon de afstandsbediening', function () { castCmd('pick'); });
       row(g2, '👆', 'rgba(123,92,255,.18)', 'Spoelen', 'Twee keer tikken links of rechts in de speler = 10 sec');
       row(g2, '🤏', 'rgba(47,191,113,.18)', 'Beeld vullen', 'Knijp met twee vingers op het beeld (.mkv-speler)');
     }
@@ -1080,7 +1118,7 @@
     if (NATIVE) {
       var s = subStyle();
       MH.play.postMessage({ url: o.url, title: o.title, subtitle: o.sub || '', startMs: o.startMs || 0, key: o.key || '',
-        live: !!o.live, hasPrev: !!o.onPrev, hasNext: !!o.onNext, subSize: s.size, subStyle: s.style });
+        live: !!o.live, canFind: !!o.find, hasPrev: !!o.onPrev, hasNext: !!o.onNext, subSize: s.size, subStyle: s.style });
       return;
     }
     // Windows-app: eigen speler met muis en toetsenbord
@@ -1126,18 +1164,159 @@
     }
   };
 
+  /* ---------------- tijdelijke online ondertitels ---------------- */
+  // de iPhone-speler vraagt erom; zoeken gebeurt hier (subs.js), downloaden en weer weggooien doet de speler zelf
+  window.__native.findSubs = function () {
+    var f = playing && playing.find;
+    (f ? Subs.search(f) : Promise.reject(new Error('Alleen bij films en series.'))).then(function (r) {
+      MH.subs.postMessage({ items: r.list, note: r.list.length ? 'Gevonden: ' + r.found + '. Loopt de tekst niet gelijk? Kies een andere versie of pas de vertraging aan.'
+        : 'Geen Nederlandse of Engelse ondertitels gevonden voor ' + r.found + '.' });
+    }).catch(function (e) { MH.subs.postMessage({ items: [], note: e.message }); });
+  };
+
+  /* ---------------- Chromecast: eigen afstandsbediening ---------------- */
+  var cast = null, castAt = 0, castDrag = false, castVolAt = 0, castVolT = null, castSubLabel = '';
+  function castCmd(cmd, value) { try { MH.cast.postMessage({ cmd: cmd, value: value === undefined ? null : value }); } catch (e) {} }
+  function castNow() {   // positie in sec; tussen de meldingen van de tv tellen we zelf door
+    var p = cast.pos + (cast.state === 'playing' ? (Date.now() - castAt) / 1000 : 0);
+    return Math.max(0, cast.dur ? Math.min(cast.dur, p) : p);
+  }
+  function castShow(on) {
+    var c = $('cast');
+    if (on) { c.className = ''; paintCast(); castCmd('status'); return; }
+    if (c.className) return;
+    c.className = 'closing';
+    setTimeout(function () { if (c.className === 'closing') c.className = 'hidden'; }, 240);
+  }
+  // s = null: niet meer verbonden. open = meteen het bedieningsscherm tonen
+  window.__native.cast = function (s, open) {
+    if (s && (!cast || cast.key !== s.key || cast.title !== s.title)) castSubLabel = '';
+    cast = s; castAt = Date.now();
+    var busy = !!s && s.state !== 'idle';
+    document.body.classList.toggle('casting', busy);
+    $('cast-mini').classList.toggle('hidden', !busy);
+    if (!s) { castShow(false); return; }
+    paintCast();
+    if (open) castShow(true);
+  };
+  function setSlider(id, frac) {
+    var i = $(id);
+    i.value = frac * i.max;
+    i.style.setProperty('--p', frac * 100 + '%');
+  }
+  function paintCast() {
+    if (!cast) return;
+    var img = playing && playing.img || '', live = cast.live, busy = cast.state === 'loading' || cast.state === 'buffering';
+    $('cast-device').textContent = cast.device;
+    $('cast-title').textContent = $('cm-title').textContent = cast.title || 'Klaar om af te spelen';
+    $('cast-sub').textContent = cast.sub || (cast.title ? '' : 'Kies een zender, film of serie');
+    $('cm-sub').textContent = 'Speelt op ' + cast.device;
+    var css = img ? 'url("' + img.replace(/["\\\n]/g, '') + '")' : '';
+    $('cast-bg').style.backgroundImage = $('cast-poster').style.backgroundImage = css;
+    $('cast-poster').className = live ? 'wide' : '';
+    $('cast-seek').style.visibility = live || !cast.dur ? 'hidden' : '';
+    setIcon($('cast-play').firstElementChild, cast.state === 'paused' || cast.state === 'idle' ? 'play' : 'pause');
+    $('cast-play').classList.toggle('busy', busy);
+    $('cast-prev').disabled = !(playing && playing.onPrev);
+    $('cast-next').disabled = !(playing && playing.onNext);
+    $('cast-b30').disabled = $('cast-f30').disabled = live;
+    if (Date.now() - castVolAt > 1200) setSlider('cast-volume', cast.volume);   // niet terugspringen tijdens het schuiven
+    setIcon($('cast-mute').firstElementChild, cast.muted ? 'mute' : 'vol');
+    $('cast-volnote').textContent = cast.muted ? 'Geluid staat uit' : 'Volume van de ' + (cast.tvVolume ? 'tv' : 'Chromecast');
+    paintCastTime();
+  }
+  function paintCastTime() {
+    if (!cast || castDrag || !cast.dur) return;
+    var p = castNow();
+    setSlider('cast-pos', p / cast.dur);
+    $('cast-cur').textContent = fmt(p * 1000);
+    $('cast-left').textContent = '−' + fmt((cast.dur - p) * 1000);
+  }
+  setInterval(function () { if (cast && !$('cast').className) paintCastTime(); }, 500);
+  document.addEventListener('visibilitychange', function () { if (cast && !document.hidden) castCmd('status'); });
+
+  function castSeek(sec) {
+    cast.pos = Math.max(0, Math.min(cast.dur ? cast.dur - 2 : sec, sec)); castAt = Date.now();
+    castCmd('seek', cast.pos); paintCastTime();
+  }
+  function castVolume(v) {
+    v = Math.max(0, Math.min(1, v));
+    cast.volume = v; castVolAt = Date.now();
+    setSlider('cast-volume', v);
+    // hooguit 8 keer per seconde naar de tv sturen, de laatste stand altijd
+    if (!castVolT) castVolT = setTimeout(function () { castVolT = null; if (cast) castCmd('volume', cast.volume); }, 120);
+  }
+  function onCast(id, fn) { $(id).onclick = function () { if (!cast) return; haptic('light'); fn(); }; }
+  onCast('cast-mini', function () { castShow(true); });
+  onCast('cast-play', function () { castCmd(cast.state === 'paused' ? 'play' : 'pause'); cast.pos = castNow(); castAt = Date.now(); cast.state = cast.state === 'paused' ? 'playing' : 'paused'; paintCast(); });
+  onCast('cast-b30', function () { castSeek(castNow() - 30); });
+  onCast('cast-f30', function () { castSeek(castNow() + 30); });
+  onCast('cast-prev', function () { window.__native.prev(); });
+  onCast('cast-next', function () { window.__native.next(); });
+  onCast('cast-mute', function () { cast.muted = !cast.muted; castCmd('mute', cast.muted); paintCast(); });
+  onCast('cast-vdown', function () { castVolume(cast.volume - 0.05); });
+  onCast('cast-vup', function () { castVolume(cast.volume + 0.05); });
+  $('cast-close').onclick = function () { haptic('light'); castShow(false); };
+  $('cast-volume').oninput = function () { if (cast) castVolume(this.value / 100); };
+  $('cast-pos').oninput = function () {
+    if (!cast) return;
+    castDrag = true;
+    var f = this.value / this.max;
+    this.style.setProperty('--p', f * 100 + '%');
+    $('cast-cur').textContent = fmt(f * cast.dur * 1000);
+    $('cast-left').textContent = '−' + fmt((1 - f) * cast.dur * 1000);
+  };
+  $('cast-pos').onchange = function () { castDrag = false; if (cast) castSeek(this.value / this.max * cast.dur); };
+  onCast('cast-end', function () {
+    sheet(cast.device, 'Verbinding met de tv', [
+      { label: 'Stoppen op de tv', icon: 'x', danger: true, action: function () { castCmd('stop'); } },
+      { label: 'Loskoppelen, tv speelt door', icon: 'back', action: function () { castCmd('leave'); } },
+      { label: 'Andere tv kiezen', icon: 'live', action: function () { castCmd('pick'); } }]);
+  });
+  function castTracks(type) { return (cast.tracks || []).filter(function (t) { return t.type === type; }); }
+  function castPick(type, id) {   // van deze soort alleen dit spoor aan, de andere soort laten staan
+    castCmd('tracks', castTracks(type === 'text' ? 'audio' : 'text').filter(function (t) { return t.on; }).map(function (t) { return t.id; }).concat(id === null ? [] : [id]));
+  }
+  function trackName(t, i) { var c = Subs.fromName(t.name) || Subs.fromName(t.lang); return Subs.NAMES[c] || t.name || t.lang || 'Spoor ' + (i + 1); }
+  onCast('cast-audio', function () {
+    var l = castTracks('audio');
+    if (l.length < 2) { toast('Deze video heeft één audiospoor'); return; }
+    sheet('Audio', '', l.map(function (t, i) { return { label: trackName(t, i), sel: t.on, action: function () { castPick('audio', t.id); } }; }));
+  });
+  onCast('cast-subs', function () {
+    var l = castTracks('text'), any = l.some(function (t) { return t.on; });
+    var items = [{ label: 'Uit', sel: !any, action: function () { castPick('text', null); } }].concat(l.map(function (t, i) {
+      return { label: t.online ? (castSubLabel || 'Online ondertitel') : trackName(t, i), sel: t.on, action: function () { castPick('text', t.id); } };
+    }));
+    if (playing && playing.find) items.push({ label: 'Online zoeken…', icon: 'search', action: castFind });
+    sheet('Ondertitels', items.length === 1 ? 'Deze video geeft geen ondertitels door aan de tv.' : '', items);
+  });
+  function castFind() {
+    var job = playing;
+    loading(true, 'Ondertitels zoeken…');
+    Subs.search(job.find).then(function (r) {
+      loading(false);
+      if (!cast || playing !== job) return;
+      if (!r.list.length) { toast('Geen ondertitels gevonden voor ' + r.found, 'x'); return; }
+      sheet('Online ondertitels', 'Gevonden: ' + r.found + '. De video start kort opnieuw op dezelfde plek.', r.list.map(function (it) {
+        return { label: it.label + (it.detail ? ' · ' + it.detail : ''), action: function () { castSubLabel = it.label + ' (online)'; castCmd('sub', it); } };
+      }));
+    }).catch(function (e) { loading(false); toast(e.message, 'x'); });
+  }
+
   function playLive(item, list) {
     haptic('light');
     var r = Store.get('recent_live', []).filter(function (x) { return x.id !== item.id; });
     r.unshift(strip(item)); Store.set('recent_live', r.slice(0, 40));
     var i = list ? list.indexOf(item) : -1;
     var zap = function (d) { return i >= 0 && list[i + d] ? function () { playLive(list[i + d], list); } : null; };
-    play({ url: src.streamUrl('live', item), title: cleanName(item.name), sub: 'Live', live: true, key: '',
+    play({ url: src.streamUrl('live', item), title: cleanName(item.name), sub: 'Live', live: true, key: '', img: item.icon,
       onPrev: zap(-1), onNext: zap(1) });   // vorige/volgende zender in de speler
   }
   function playMovie(item, startMs) {
     addRecent('movie', item);
-    play({ url: src.streamUrl('movie', item), title: cleanName(item.name), sub: item.year ? String(item.year).slice(0, 4) : '', startMs: startMs, key: 'movie_' + item.id });
+    play({ url: src.streamUrl('movie', item), title: cleanName(item.name), sub: item.year ? String(item.year).slice(0, 4) : '', startMs: startMs, key: 'movie_' + item.id,
+      img: item.icon, find: { type: 'movie', name: item.name, year: item.year || (mov && mov.item === item && mov.info && mov.info.year) } });
   }
   function playEpisode(s, e, startMs) {
     var season = ser.info.seasons[s], ep = season.episodes[e];
@@ -1148,7 +1327,8 @@
     var next = nextOf(s, e, 1), prev = nextOf(s, e, -1);
     play({
       url: src.streamUrl('series', ep), title: cleanName(ser.info.name),
-      sub: epLabel(season, ep) + (ep.title ? ' – ' + ep.title : ''), startMs: startMs, key: key,
+      sub: epLabel(season, ep) + (ep.title ? ' – ' + ep.title : ''), startMs: startMs, key: key, img: ser.info.cover,
+      find: { type: 'series', name: ser.info.name, year: ser.item.year, season: season.num, episode: ep.num },
       // na afloop automatisch de volgende aflevering
       onEnd: next ? function () { playEpisode(next.s, next.e); } : null,
       onNext: next ? function () { playEpisode(next.s, next.e); } : null,

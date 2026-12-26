@@ -16,13 +16,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         let w = UIWindow(frame: UIScreen.main.bounds)
         #if canImport(GoogleCast)
-        // Chromecast: standaard-ontvanger van Google, met mini- en volledige bediening
+        // Chromecast: standaard-ontvanger van Google; de bediening is een eigen scherm in de webweergave (#cast)
         let opts = GCKCastOptions(discoveryCriteria: GCKDiscoveryCriteria(applicationID: kGCKDefaultMediaReceiverApplicationID))
         opts.physicalVolumeButtonsWillControlDeviceVolume = true
         GCKCastContext.setSharedInstanceWith(opts)
-        GCKCastContext.sharedInstance().useDefaultExpandedMediaControls = true
+        GCKCastContext.sharedInstance().useDefaultExpandedMediaControls = false
         let container = GCKCastContext.sharedInstance().createCastContainerController(for: WebViewController())
-        container.miniMediaControlsItemEnabled = true
+        container.miniMediaControlsItemEnabled = false
         container.view.backgroundColor = UIColor(red: 0.04, green: 0.06, blue: 0.09, alpha: 1)   // strook onder de thuisbalk niet wit
         w.rootViewController = container
         #else

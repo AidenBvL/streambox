@@ -188,3 +188,14 @@ html.desktop #setup { padding-top: 10vh; }
 html.vlc, html.vlc body, html.vlc .dp, html.vlc .dp-video { background: transparent !important; }
 html.vlc body > *:not(#dplayer) { visibility: hidden; }
 html.vlc .dp-pip { display: none; }
+
+/* online ondertitels: door de app zelf getekend, dus ook boven de ingebouwde VLC */
+.dp-subs { position: absolute; left: 8%; right: 8%; bottom: 7%; z-index: 1; text-align: center; white-space: pre-line; pointer-events: none;
+  color: #fff; text-shadow: 0 0 4px #000, 1px 1px 2px #000; font-weight: 700; font-size: 26px; line-height: 1.3; transition: bottom .25s; }
+.dp.ui .dp-subs { bottom: 130px; }
+.dp[data-subsize="0"] .dp-subs { font-size: 20px; }
+.dp[data-subsize="2"] .dp-subs { font-size: 34px; }
+.dp[data-subsize="3"] .dp-subs { font-size: 42px; }
+.dp[data-substyle="1"] .dp-subs { color: #ffe633; }
+.dp[data-substyle="2"] .dp-subs:not(:empty) { background: rgba(0,0,0,.78); text-shadow: none; width: fit-content; max-width: 84%; margin: 0 auto; padding: 3px 12px; }
+.dp-mi small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }

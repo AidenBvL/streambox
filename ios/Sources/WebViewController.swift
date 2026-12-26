@@ -49,6 +49,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         ucc.add(handler, name: "play")
         ucc.add(handler, name: "haptic")
         ucc.add(handler, name: "prefs")
+        ucc.add(handler, name: "subs")
+        ucc.add(handler, name: "cast")
 
         let cfg = WKWebViewConfiguration()
         cfg.userContentController = ucc
@@ -90,6 +92,14 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         case "play": play(body)
         case "haptic": haptic(body["type"] as? String ?? "light")
         case "prefs": savePrefs(body)
+        case "subs":
+            #if canImport(MobileVLCKit)
+            vlcVC?.showFoundSubs(body["items"] as? [[String: Any]] ?? [], note: body["note"] as? String ?? "")
+            #endif
+        case "cast":
+            #if canImport(GoogleCast)
+            castCommand(body["cmd"] as? String ?? "", body["value"])
+            #endif
         default: break
         }
     }
@@ -168,10 +178,12 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         #if canImport(MobileVLCKit)
         // live tv ook in de eigen speler: Chromecast-knop, zender vorige/volgende, audio, ondertitels
         let live = (b["live"] as? NSNumber)?.boolValue ?? false
-        if live || WebViewController.vlcExtensions.contains(url.pathExtension.lowercased()) {
+        let findSubs = (b["findSubs"] as? NSNumber)?.boolValue ?? false
+        if live || findSubs || WebViewController.vlcExtensions.contains(url.pathExtension.lowercased()) {
             playWithVLC(url: url, key: key, title: title, subtitle: subtitle, startMs: startMs, live: live,
                         hasPrev: (b["hasPrev"] as? NSNumber)?.boolValue ?? false,
-                        hasNext: (b["hasNext"] as? NSNumber)?.boolValue ?? false)
+                        hasNext: (b["hasNext"] as? NSNumber)?.boolValue ?? false,
+                        canFind: (b["canFind"] as? NSNumber)?.boolValue ?? false, findSubs: findSubs)
             return
         }
         // komt van VLC? die eerst sluiten
@@ -231,6 +243,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             #if canImport(GoogleCast)
             addCastButton(to: vc)
             #endif
+            #if canImport(MobileVLCKit)
+            if (b["canFind"] as? NSNumber)?.boolValue ?? false { addSubsButton(to: vc) }
+            #endif
             present(vc, animated: true) { p.play() }
             startCloseWatch()
         }
@@ -239,16 +254,40 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
     // MARK: - VLC (voor .mkv e.d.)
     #if canImport(MobileVLCKit)
 
-    private func playWithVLC(url: URL, key: String, title: String, subtitle: String, startMs: Double, live: Bool, hasPrev: Bool, hasNext: Bool) {
+    /// De iPhone-speler kan geen eigen ondertitels toevoegen: deze knop zet de video op dezelfde plek over naar de VLC-speler.
+    private func addSubsButton(to vc: AVPlayerViewController) {
+        let b = PressButton()
+        b.setImage(UIImage(systemName: "captions.bubble"), for: .normal)
+        b.tintColor = .white
+        b.accessibilityLabel = "Online ondertitels zoeken"
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.addAction(UIAction { [weak self] _ in
+            guard let self = self, var again = self.lastPlay else { return }
+            let t = self.player?.currentTime().seconds ?? 0
+            again["startMs"] = t.isFinite ? t * 1000 : 0
+            again["findSubs"] = true
+            self.play(again)
+        }, for: .touchUpInside)
+        vc.view.addSubview(b)
+        NSLayoutConstraint.activate([
+            b.trailingAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            b.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: 98),
+            b.widthAnchor.constraint(equalToConstant: 44),
+            b.heightAnchor.constraint(equalToConstant: 44)
+        ])
+    }
+
+    private func playWithVLC(url: URL, key: String, title: String, subtitle: String, startMs: Double, live: Bool, hasPrev: Bool, hasNext: Bool,
+                             canFind: Bool, findSubs: Bool) {
         // stond de iPhone-speler nog open? die eerst stoppen en sluiten
-        if let vc = playerVC {
+        let old = playerVC
+        if old != nil {
             closeTimer?.invalidate()
             closeTimer = nil
             player?.pause()
             removeItemObservers()
             player?.replaceCurrentItem(with: nil)
             playerVC = nil
-            vc.dismiss(animated: false)
         }
         currentKey = key
 
@@ -256,6 +295,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             v.isLive = live
             v.hasPrev = hasPrev
             v.hasNext = hasNext
+            v.canFindSubs = canFind
             v.load(url: url, title: title, subtitle: subtitle, startMs: startMs)   // volgende aflevering in dezelfde speler
             return
         }
@@ -263,6 +303,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         v.isLive = live
         v.hasPrev = hasPrev
         v.hasNext = hasNext
+        v.canFindSubs = canFind
+        v.findSubsAtStart = findSubs
+        v.onFindSubs = { [weak self] in self?.callJS("window.__native.findSubs", []) }
         v.onSubStyle = { [weak self] size, style in
             self?.callJS("window.__native.subStyle", [size, style])
         }
@@ -294,7 +337,11 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             self.callJS("window.__native.error", [self.currentKey, msg])
         }
         vlcVC = v
-        present(v, animated: true)
+        if let old = old, old.presentingViewController != nil {
+            old.dismiss(animated: false) { self.present(v, animated: true) }   // pas tonen als de vorige speler echt weg is
+        } else {
+            present(v, animated: true)
+        }
     }
     #endif
 
@@ -424,12 +471,110 @@ extension WebViewController: GCKSessionManagerListener, GCKRemoteMediaClientList
         client.remove(self)
         client.add(self)
         client.loadMedia(info.build(), with: opts)
-        GCKCastContext.sharedInstance().presentDefaultExpandedMediaControls()
+        pushCast(open: true)
+    }
+
+    // MARK: eigen bedieningsscherm (mobile.js, #cast)
+
+    /// Stuurt de toestand van de tv naar de webweergave.
+    fileprivate func pushCast(open: Bool = false) {
+        guard let s = GCKCastContext.sharedInstance().sessionManager.currentCastSession else {
+            callJS("window.__native.cast", [NSNull()])
+            return
+        }
+        func num(_ v: Double) -> Double { v.isFinite && v > 0 ? v : 0 }   // NaN/oneindig kan niet in JSON
+        let st = s.remoteMediaClient?.mediaStatus
+        let info = st?.mediaInformation
+        let state: String
+        switch st?.playerState {
+        case .playing: state = "playing"
+        case .paused: state = "paused"
+        case .buffering: state = "buffering"
+        case .loading: state = "loading"
+        default: state = open ? "loading" : "idle"
+        }
+        let active = Set((st?.activeTrackIDs ?? []).map { $0.intValue })
+        let tracks: [[String: Any]] = (info?.mediaTracks ?? []).compactMap { t in
+            guard t.type == .text || t.type == .audio else { return nil }
+            return ["id": t.identifier, "type": t.type == .text ? "text" : "audio", "name": t.name ?? "", "lang": t.languageCode ?? "",
+                    "on": active.contains(t.identifier), "online": t.identifier == WebViewController.onlineTrack]
+        }
+        // vlak na het starten staat in de status nog de vorige video
+        let fresh = open ? lastPlay : nil
+        callJS("window.__native.cast", [[
+            "device": s.device.friendlyName ?? "Tv", "key": currentKey, "state": state,
+            "title": fresh?["title"] as? String ?? info?.metadata?.string(forKey: kGCKMetadataKeyTitle) ?? "",
+            "sub": fresh?["subtitle"] as? String ?? info?.metadata?.string(forKey: kGCKMetadataKeySubtitle) ?? "",
+            "live": (fresh?["live"] as? NSNumber)?.boolValue ?? (info?.streamType == .live),
+            "pos": open ? 0 : num(s.remoteMediaClient?.approximateStreamPosition() ?? 0),
+            "dur": open ? 0 : num(info?.streamDuration ?? 0),
+            "volume": num(Double(s.currentDeviceVolume)), "muted": s.currentDeviceMuted,
+            "tvVolume": s.device.hasCapabilities(.masterOrFixedVolume), "tracks": tracks
+        ] as [String: Any], open])
+    }
+
+    private static let onlineTrack = 9001
+
+    fileprivate func castCommand(_ cmd: String, _ value: Any?) {
+        let ctx = GCKCastContext.sharedInstance()
+        if cmd == "pick" { ctx.presentCastDialog(); return }
+        guard let s = ctx.sessionManager.currentCastSession else { pushCast(); return }
+        let client = s.remoteMediaClient
+        let n = (value as? NSNumber)?.doubleValue ?? 0
+        switch cmd {
+        case "play": client?.play()
+        case "pause": client?.pause()
+        case "seek":
+            let o = GCKMediaSeekOptions()
+            o.interval = n
+            client?.seek(with: o)
+        case "volume": s.setDeviceVolume(Float(max(0, min(1, n))))
+        case "mute": s.setDeviceMuted(n != 0)
+        case "tracks": client?.setActiveTrackIDs(value as? [NSNumber] ?? [])
+        case "sub": if let v = value as? [String: Any] { castOnlineSub(client, v) }
+        case "stop": ctx.sessionManager.endSessionAndStopCasting(true)
+        case "leave": ctx.sessionManager.endSession()
+        default: pushCast()
+        }
+    }
+
+    /// De ontvanger neemt alleen bij het laden een ondertitel aan: dezelfde video opnieuw laden op dezelfde plek.
+    /// De tv haalt de tekst zelf op; op de telefoon wordt niets bewaard.
+    private func castOnlineSub(_ client: GCKRemoteMediaClient?, _ item: [String: Any]) {
+        guard let client = client, let now = client.mediaStatus?.mediaInformation, let vtt = item["vtt"] as? String,
+              let track = GCKMediaTrack(identifier: WebViewController.onlineTrack, contentIdentifier: vtt, contentType: "text/vtt", type: .text,
+                                        textSubtype: .subtitles, name: item["label"] as? String, languageCode: item["lang"] as? String, customData: nil)
+        else { return }
+        let info = GCKMediaInformationBuilder(mediaInformation: now)
+        info.mediaTracks = [track]
+        let look = GCKMediaTextTrackStyle.createDefault()
+        look.fontScale = [0.8, 1, 1.25, 1.5][max(0, min(3, SubStyle.size))]
+        look.foregroundColor = GCKColor(uiColor: SubStyle.textColor)
+        look.backgroundColor = GCKColor(uiColor: UIColor(white: 0, alpha: SubStyle.style == 2 ? 0.75 : 0))
+        look.edgeType = .outline
+        look.edgeColor = GCKColor(uiColor: .black)
+        info.textTrackStyle = look
+        let opts = GCKMediaLoadOptions()
+        opts.autoplay = true
+        opts.playPosition = client.approximateStreamPosition()
+        opts.activeTrackIDs = [NSNumber(value: WebViewController.onlineTrack)]
+        client.loadMedia(info.build(), with: opts)
+    }
+
+    @objc(sessionManager:didResumeCastSession:)
+    func sessionManager(_ sessionManager: GCKSessionManager, didResumeCastSession session: GCKCastSession) {
+        session.remoteMediaClient?.remove(self)
+        session.remoteMediaClient?.add(self)
+        pushCast()
+    }
+
+    func sessionManager(_ sessionManager: GCKSessionManager, castSession session: GCKCastSession, didReceiveDeviceVolume volume: Float, muted: Bool) {
+        pushCast()
     }
 
     /// Verbinding met Chromecast gemaakt terwijl er iets speelt: daar verder kijken
     func sessionManager(_ sessionManager: GCKSessionManager, didStart session: GCKCastSession) {
-        guard let b = lastPlay, let s = b["url"] as? String, let url = URL(string: s) else { return }
+        guard let b = lastPlay, let s = b["url"] as? String, let url = URL(string: s) else { pushCast(); return }
         var pos: Double = -1
         if let vc = playerVC {
             let t = player?.currentTime().seconds ?? 0
@@ -450,7 +595,12 @@ extension WebViewController: GCKSessionManagerListener, GCKRemoteMediaClientList
             v.dismiss(animated: false)
         }
         #endif
-        guard pos >= 0 else { return }   // er speelde niets
+        guard pos >= 0 else {   // er speelde niets: wel alvast volgen wat de tv doet
+            session.remoteMediaClient?.remove(self)
+            session.remoteMediaClient?.add(self)
+            pushCast()
+            return
+        }
         castPlay(session, url: url, key: b["key"] as? String ?? "", title: b["title"] as? String ?? "",
                  subtitle: b["subtitle"] as? String ?? "", startMs: pos,
                  live: (b["live"] as? NSNumber)?.boolValue ?? false)
@@ -458,11 +608,13 @@ extension WebViewController: GCKSessionManagerListener, GCKRemoteMediaClientList
 
     func sessionManager(_ sessionManager: GCKSessionManager, didEnd session: GCKCastSession, withError error: Error?) {
         session.remoteMediaClient?.remove(self)
+        callJS("window.__native.cast", [NSNull()])
         callJS("window.__native.closed", [currentKey])
     }
 
     /// Positie bijhouden (verder kijken) en na afloop de volgende aflevering starten
     func remoteMediaClient(_ client: GCKRemoteMediaClient, didUpdate mediaStatus: GCKMediaStatus?) {
+        pushCast()
         guard let st = mediaStatus else { return }
         if st.playerState == .idle && st.idleReason == .finished && !castEnded {
             castEnded = true

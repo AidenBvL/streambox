@@ -411,11 +411,13 @@
     browse.loadedCat = i;
     browse.idx = 0;
     browse.items = [];
+    browse.all = null;
     browse.rendered = 0;
     $('grid').innerHTML = '';
     $('grid').scrollTop = 0;
     $('empty').textContent = '';
-    setSearchMode(c.id === '__search');
+    clearTimeout(searchTimer);
+    setSearchMode(t !== 'guide', c);
     if (c.id === '__search') { startSearch(tok); return; }
     var p;
     if (t === 'guide') {
@@ -439,7 +441,7 @@
     else { $('empty').textContent = 'Laden…'; p = src.items(t, c.id); }
     p.then(function (items) {
       if (tok !== browse.token) return;
-      browse.items = items;
+      browse.items = browse.all = items;
       browse.rendered = 0;
       $('empty').textContent = items.length ? '' :
         (c.id === '__fav' ? 'Nog geen favorieten. Houd OK ingedrukt bij een item en kies "Toevoegen aan favorieten".' :
@@ -607,7 +609,7 @@
 
   function browseKey(code) {
     var t = type(), c = cols();
-    var inSearch = browse.cats[browse.loadedCat] && browse.cats[browse.loadedCat].id === '__search';
+    var inSearch = $('content').classList.contains('searching');   // zoekbalk zichtbaar
     // tijdens typen in het zoekveld: alleen afronden/annuleren afvangen
     if (document.activeElement === $('in-search')) {
       if (code === K.ENTER || code === K.IME_DONE || code === K.IME_CANCEL || code === K.BACK || code === K.DOWN || code === K.ESC) {
@@ -832,10 +834,15 @@
     return s.replace(/[^a-z0-9]+/g, ' ').trim();
   }
 
-  function setSearchMode(on) {
+  // zoekbalk: in "Zoeken" over alles, in een gewone categorie alleen daarbinnen
+  function setSearchMode(on, c) {
     $('searchbar').style.display = on ? '' : 'none';
     $('content').classList.toggle('searching', on);
-    if (on) $('in-search').value = Store.get('q_' + type(), '');
+    if (!on) return;
+    var all = c.id === '__search';
+    $('in-search').value = all ? Store.get('q_' + type(), '') : '';
+    $('in-search').placeholder = all ? 'Zoek in alle categorieën…' : 'Zoek in ' + (c.id.indexOf('__') === 0 ? c.name.replace(/^\S+\s+/, '') : c.name) + '…';
+    $('search-count').textContent = '';
   }
 
   function startSearch(tok) {
@@ -851,9 +858,11 @@
   }
 
   function runSearch() {
+    clearTimeout(searchTimer);
     var t = type(), cat = browse.cats[browse.loadedCat];
-    if (!cat || cat.id !== '__search') return;
+    if (!cat) return;
     var q = $('in-search').value;
+    if (cat.id !== '__search') { filterCat(q); return; }
     Store.set('q_' + t, q);
     var words = norm(q).split(' ').filter(Boolean);
     var idx = searchIndex[t];
@@ -880,6 +889,22 @@
     browse.items = hits.slice(0, 500).map(function (h) { return h.item; });
     $('search-count').textContent = hits.length ? hits.length + (hits.length > 500 ? ' (eerste 500)' : '') + ' resultaten' : '';
     $('empty').textContent = hits.length ? '' : 'Niets gevonden voor "' + q + '".';
+    renderMore();
+    renderBrowse();
+  }
+
+  // alleen binnen de geopende categorie; volgorde van de lijst blijft staan
+  function filterCat(q) {
+    if (!browse.all) return;
+    var words = norm(q).split(' ').filter(Boolean);
+    browse.items = !words.length ? browse.all : browse.all.filter(function (it) {
+      var k = norm(it.name);
+      return words.every(function (w) { return k.indexOf(w) > -1; });
+    });
+    browse.idx = 0; browse.rendered = 0;
+    $('grid').innerHTML = ''; $('grid').scrollTop = 0;
+    $('search-count').textContent = words.length ? browse.items.length + ' van ' + browse.all.length : '';
+    $('empty').textContent = browse.items.length || !words.length ? '' : 'Niets gevonden voor "' + q + '" in deze categorie. Kies links "Zoeken" om overal te zoeken.';
     renderMore();
     renderBrowse();
   }
@@ -1166,7 +1191,8 @@
     returnTo = screen === 'movie' ? 'movie' : 'browse';
     Player.open({
       url: src.streamUrl('movie', item), title: item.name, sub: item.year ? String(item.year) : '',
-      live: false, startMs: startMs, key: 'movie_' + item.id, onClose: afterPlay
+      live: false, startMs: startMs, key: 'movie_' + item.id, onClose: afterPlay,
+      find: { type: 'movie', name: item.name, year: item.year || (mv && mv.item === item && mv.info && mv.info.year) }
     });
     show('player');
   }
@@ -1367,6 +1393,7 @@
       url: src.streamUrl('series', ep), title: ser.info.name,
       sub: 'Seizoen ' + season.num + ' · Aflevering ' + ep.num + (ep.title && ep.title.indexOf(ser.info.name) !== 0 ? ' – ' + ep.title : ''),
       live: false, startMs: startMs, key: key,
+      find: { type: 'series', name: ser.info.name, year: ser.item.year, season: season.num, episode: ep.num },
       hasPrev: !!prev, hasNext: !!next,
       nextLabel: nextEp ? epLabel(ser.info.seasons[next.s], nextEp) + (nextEp.title ? ' – ' + nextEp.title : '') : '',
       onPrev: function () { if (prev) playEpisode(prev.s, prev.e); },

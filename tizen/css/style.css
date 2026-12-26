@@ -237,6 +237,8 @@ body.playing #screen-browse, body.playing #screen-series, body.playing #screen-s
 #panel-items { position: absolute; top: 150px; left: 50px; right: 50px; bottom: 210px; overflow: hidden; }
 #panel-note { position: absolute; left: 50px; right: 50px; bottom: 50px; }
 .pitem.setting { padding-left: 26px; font-size: 27px; }
+.pitem.online { padding-left: 26px; font-size: 25px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pitem.online.focus { white-space: normal; word-wrap: break-word; }
 #subs.withpanel { left: 60px; right: 680px; }
 
 /* tijdens afspelen: alles verbergen wat geen deel van de speler is */

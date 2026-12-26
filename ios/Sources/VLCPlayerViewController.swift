@@ -18,6 +18,9 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
     var onPrev: (() -> Void)?
     var onNext: (() -> Void)?
     var onSubStyle: ((Int, Int) -> Void)?
+    var onFindSubs: (() -> Void)?
+    var canFindSubs = false
+    var findSubsAtStart = false
 
     var hasPrev = false { didSet { updateEpisodeButtons() } }
     var hasNext = false { didSet { updateEpisodeButtons() } }
@@ -77,6 +80,14 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
     private var rate: Float = 1
     private var controlsVisible = true
     private var restore: (sub: Int32, audio: Int32)?
+    // tijdelijke online ondertitels: bestand in een tijdelijke map, weg zodra de video stopt
+    private var onlineSub: (label: String, file: URL)?
+    private var ownTracks: Set<Int32>?          // sporen uit de video zelf; de rest is online toegevoegd
+    private var replacedTracks: Set<Int32> = []
+    private var restoreOnline = false
+    private var foundSubs: [[String: Any]]?     // nil = nog aan het zoeken
+    private var foundNote = ""
+    private static let subsDir = FileManager.default.temporaryDirectory.appendingPathComponent("ondertitels", isDirectory: true)
     private var lastTap = Date.distantPast
     private var lastTapSide = 0
     private var seekStreak = false
@@ -182,8 +193,17 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
         return p
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if findSubsAtStart {
+            findSubsAtStart = false
+            openFindPanel()
+        }
+    }
+
     /// Nieuwe video in dezelfde speler (bijv. volgende aflevering).
     func load(url: URL, title: String, subtitle: String, startMs: Double) {
+        dropOnlineSubs()
         currentURL = url
         titleText = title
         subtitleText = subtitle
@@ -227,6 +247,7 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
         sleepTimer?.invalidate()
         onPosition = nil; onEnded = nil; onClose = nil; onError = nil; onPrev = nil; onNext = nil
         mediaPlayer.stop()
+        dropOnlineSubs()
     }
 
     // MARK: - knoppen maken
@@ -668,6 +689,7 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
         sleepTimer?.invalidate()
         activePanel?.close(animated: false)
         mediaPlayer.stop()
+        dropOnlineSubs()
         dismiss(animated: true) { [weak self] in self?.onClose?(pos, dur) }
     }
 
@@ -700,8 +722,9 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
             var any = false
             for (i, name) in names.enumerated() where i < idx.count {
                 let id = idx[i].int32Value
+                if self.replacedTracks.contains(id) { continue }
                 any = true
-                let label = id < 0 ? "Uit" : self.prettyTrack(name)
+                let label = id < 0 ? "Uit" : self.isOnline(id) ? (self.onlineSub?.label ?? "Online") : self.prettyTrack(name)
                 p.option(label, icon: id < 0 ? "captions.bubble" : "text.bubble",
                          selected: id == self.mediaPlayer.currentVideoSubTitleIndex) { [weak self, weak p] in
                     self?.mediaPlayer.currentVideoSubTitleIndex = id
@@ -711,6 +734,11 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
                 }
             }
             if !any { p.note("Deze video heeft geen ingebouwde ondertitels.") }
+            if self.canFindSubs {
+                p.option("Online zoeken…", detail: "Tijdelijk, wordt na het kijken verwijderd", icon: "magnifyingglass", selected: false) { [weak self] in
+                    self?.openFindPanel()
+                }
+            }
 
             p.section("Voorbeeld")
             p.custom(self.subtitlePreview())
@@ -744,6 +772,76 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
             }
             p.note("Komen de ondertitels te vroeg? Kies +. Te laat? Kies −.")
         }
+    }
+
+    // MARK: - tijdelijke online ondertitels
+
+    private func isOnline(_ id: Int32) -> Bool { id >= 0 && ownTracks.map { !$0.contains(id) } ?? false }
+
+    /// Zoeken doet de webkant (subs.js); het antwoord komt binnen via showFoundSubs.
+    private func openFindPanel() {
+        foundSubs = nil
+        foundNote = ""
+        openPanel("Online ondertitels") { [weak self] p in
+            guard let self = self else { return }
+            guard let items = self.foundSubs else { p.note("Zoeken…"); return }
+            if !self.foundNote.isEmpty { p.note(self.foundNote) }
+            for it in items {
+                guard let label = it["label"] as? String, let s = it["url"] as? String, let url = URL(string: s) else { continue }
+                p.option(label, detail: it["detail"] as? String, icon: "text.bubble", selected: false) { [weak self] in
+                    self?.downloadSub(url, label: label)
+                }
+            }
+        }
+        onFindSubs?()
+    }
+
+    func showFoundSubs(_ items: [[String: Any]], note: String) {
+        foundSubs = items
+        foundNote = note
+        activePanel?.reload()
+    }
+
+    private func downloadSub(_ url: URL, label: String) {
+        let forVideo = currentURL
+        activePanel?.close()
+        showToast("Ondertitel downloaden…")
+        URLSession.shared.dataTask(with: url) { [weak self] data, response, _ in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+            DispatchQueue.main.async {
+                guard let self = self, self.currentURL == forVideo, self.view.window != nil else { return }   // al een andere video of gesloten
+                let file = VLCPlayerViewController.subsDir.appendingPathComponent(UUID().uuidString + ".srt")
+                do {
+                    guard ok, let data = data, !data.isEmpty else { throw URLError(.badServerResponse) }
+                    try FileManager.default.createDirectory(at: VLCPlayerViewController.subsDir, withIntermediateDirectories: true)
+                    try data.write(to: file)
+                } catch {
+                    self.showToast("Downloaden mislukt")
+                    return
+                }
+                if let old = self.onlineSub { try? FileManager.default.removeItem(at: old.file) }
+                self.onlineSub = (label + " (online)", file)
+                self.addOnlineSub(show: true)
+                self.showToast(label)
+            }
+        }.resume()
+    }
+
+    private func trackIndexes() -> [Int32] { (mediaPlayer.videoSubTitlesIndexes as? [NSNumber] ?? []).map { $0.int32Value } }
+
+    private func addOnlineSub(show: Bool) {
+        guard let sub = onlineSub else { return }
+        if ownTracks == nil { ownTracks = Set(trackIndexes()) }
+        replacedTracks = Set(trackIndexes().filter { isOnline($0) })   // eerder gekozen online versie: VLC houdt het spoor, wij tonen het niet meer
+        _ = mediaPlayer.addPlaybackSlave(sub.file, type: .subtitle, enforce: show)
+    }
+
+    private func dropOnlineSubs() {
+        onlineSub = nil
+        ownTracks = nil
+        replacedTracks = []
+        restoreOnline = false
+        try? FileManager.default.removeItem(at: VLCPlayerViewController.subsDir)
     }
 
     private func subtitlePreview() -> UIView {
@@ -785,6 +883,8 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
         guard let url = currentURL, mediaPlayer.media != nil else { return }
         let pos = currentMs()
         restore = (mediaPlayer.currentVideoSubTitleIndex, mediaPlayer.currentAudioTrackIndex)
+        restoreOnline = isOnline(mediaPlayer.currentVideoSubTitleIndex)
+        ownTracks = nil
         let wasPaused = !mediaPlayer.isPlaying
         let old = mediaPlayer!
         old.delegate = nil
@@ -984,6 +1084,7 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
             }
         case .error:
             setSpinner(false)
+            dropOnlineSubs()
             let cb = onError
             dismiss(animated: true) { cb?("Deze video kon niet worden afgespeeld.") }
         default:
@@ -999,7 +1100,8 @@ final class VLCPlayerViewController: UIViewController, VLCMediaPlayerDelegate, U
         // na opnieuw starten (andere ondertitelstijl): sporen terugzetten
         if let r = restore, pos > 0 {
             restore = nil
-            mediaPlayer.currentVideoSubTitleIndex = r.sub
+            if !restoreOnline { mediaPlayer.currentVideoSubTitleIndex = r.sub }
+            addOnlineSub(show: restoreOnline)
             if r.audio >= 0 { mediaPlayer.currentAudioTrackIndex = r.audio }
             if subDelayMs != 0 { mediaPlayer.currentVideoSubTitleDelay = subDelayMs * 1000 }
             updateSubsPill()

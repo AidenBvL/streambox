@@ -74,6 +74,7 @@
     root.id = 'dplayer';
     root.innerHTML =
       '<video class="dp-video" playsinline></video>' +
+      '<div class="dp-subs"></div>' +
       '<div class="dp-flash"></div>' +
       '<div class="dp-spin"><div class="spinner"></div></div>' +
       '<div class="dp-top"><button class="dp-ic dp-close" title="Terug (Esc)">' + I.close + '</button>' +
@@ -108,7 +109,7 @@
       clock: q('.dp-clock'), bar: q('.dp-bar'), buf: q('.dp-buf'), fill: q('.dp-fill'), knob: q('.dp-knob'), tip: q('.dp-tip'),
       play: q('.dp-play'), time: q('.dp-time'), live: q('.dp-live'), prev: q('.dp-prev'), next: q('.dp-next'), mute: q('.dp-mute'),
       vol: q('.dp-vol'), full: q('.dp-full'), menu: q('.dp-menu'), spin: q('.dp-spin'), flash: q('.dp-flash'), up: q('.dp-upnext'),
-      err: q('.dp-err'), toast: q('.dp-toast'), vlc: q('.dp-vlc'), cc: q('.dp-cc'), pip: q('.dp-pip') };
+      err: q('.dp-err'), toast: q('.dp-toast'), subs: q('.dp-subs'), vlc: q('.dp-vlc'), cc: q('.dp-cc'), pip: q('.dp-pip') };
     var v = P.v;
     v.volume = +(localStorage.getItem('sb_dvol') || 1);
     P.vol.value = v.volume;
@@ -155,6 +156,7 @@
       localStorage.setItem('sb_dmute', v.muted ? '1' : '0');
     });
     v.addEventListener('timeupdate', tick);
+    setInterval(paintSub, 150);
     v.addEventListener('progress', paintBuf);
     v.addEventListener('ended', function () {
       if (o && o.live) { reconnect(); return; }   // live hoort niet te eindigen: verbinding was verbroken
@@ -343,6 +345,8 @@
     P.buf.style.width = '0%';
     P.time.textContent = '';
     closeMenu();
+    applySubStyle();
+    paintSub();
     v.playbackRate = 1;
     setFill(fill);
     // oude ondertitels weghalen
@@ -586,20 +590,53 @@
     P.root.setAttribute('data-substyle', s.style);
   }
 
+  // tijdelijke online ondertitel: hangt aan de geopende video (o.online) en verdwijnt dus samen met die video
+  function paintSub() {
+    var s = o && o.online, t = s && s.on ? Subs.at(s.cues, P.v.currentTime * 1000 - s.delay) : '';
+    if (t !== P.subs.textContent) P.subs.textContent = t;
+  }
+  function menuFind() {
+    var job = o;
+    function back(note) { if (o === job && !P.menu.classList.contains('hidden')) menu('Online ondertitels', [{ note: note }, { items: [{ label: 'Terug', pick: menuSubs }] }]); }
+    menu('Online ondertitels', [{ note: 'Zoeken…' }]);
+    Subs.search(job.find).then(function (r) {
+      if (o !== job || P.menu.classList.contains('hidden')) return;
+      if (!r.list.length) { back('Geen Nederlandse of Engelse ondertitels gevonden voor ' + esc(r.found) + '.'); return; }
+      menu('Online ondertitels', [{ note: 'Gevonden: ' + esc(r.found) }, { items: r.list.map(function (it) {
+        return { label: esc(it.label) + '<small>' + esc(it.detail) + '</small>', pick: function () {
+          menu('Online ondertitels', [{ note: 'Downloaden…' }]);
+          Subs.load(it).then(function (cues) {
+            if (o !== job) return;
+            for (var k = 0; k < P.v.textTracks.length; k++) P.v.textTracks[k].mode = 'disabled';
+            o.online = { cues: cues, label: it.label + ' (online)', on: true, delay: 0 };
+            menuSubs();
+          }).catch(function (e) { back(esc(e.message)); });
+        } };
+      }) }]);
+    }).catch(function (e) { back(esc(e.message)); });
+  }
+  function esc(s) { return String(s || '').replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+
   function menuSubs() {
-    var v = P.v, tracks = v.textTracks, items = [], any = -1;
+    var v = P.v, tracks = v.textTracks, items = [], any = -1, on = o.online;
+    function online(x) { if (on) on.on = x; paintSub(); }
     for (var i = 0; i < tracks.length; i++) if (tracks[i].mode === 'showing') any = i;
-    items.push({ label: 'Uit', sel: any < 0, pick: function () { for (var k = 0; k < tracks.length; k++) tracks[k].mode = 'disabled'; menuSubs(); } });
+    items.push({ label: 'Uit', sel: any < 0 && !(on && on.on), pick: function () { online(false); for (var k = 0; k < tracks.length; k++) tracks[k].mode = 'disabled'; menuSubs(); } });
     for (var j = 0; j < tracks.length; j++) (function (j) {
       var t = tracks[j];
-      items.push({ label: t.label || t.language || ('Spoor ' + (j + 1)), sel: j === any, pick: function () {
+      items.push({ label: Subs.NAMES[Subs.fromName(t.label)] || esc(t.label || t.language) || ('Spoor ' + (j + 1)), sel: j === any, pick: function () {
+        online(false);
         for (var k = 0; k < tracks.length; k++) tracks[k].mode = k === j ? 'showing' : 'disabled';
         menuSubs();
       } });
     })(j);
+    if (on) items.push({ label: on.label, sel: on.on, pick: function () { for (var k = 0; k < tracks.length; k++) tracks[k].mode = 'disabled'; online(true); menuSubs(); } });
+    if (o.find) items.push({ label: 'Online zoeken…', pick: menuFind });
     var s = subStyle();
     var secs = [{ label: 'Taal', items: items }];
-    if (!tracks.length) secs.push({ note: 'Deze video heeft geen ondertitels die de ingebouwde speler kan tonen. Ingebouwde ondertitels van .mkv-bestanden werken wel in VLC (knop rechtsonder).' });
+    if (on && on.on) secs.push({ label: 'Vertraging: ' + (on.delay / 1000).toFixed(1).replace('.', ',') + ' sec', chips: ['−2 s', '−0,5 s', '0', '+0,5 s', '+2 s'], sel: -1,
+      pick: function (i) { on.delay = i === 2 ? 0 : on.delay + [-2000, -500, 0, 500, 2000][i]; menuSubs(); } });
+    if (!tracks.length && !on) secs.push({ note: 'Deze video heeft geen ondertitels die de ingebouwde speler kan tonen. Ingebouwde ondertitels van .mkv-bestanden werken wel in VLC (knop rechtsonder).' });
     secs.push({ label: 'Grootte', chips: ['Klein', 'Normaal', 'Groot', 'XL'], sel: s.size, pick: function (i) { s.size = i; Store.set('subStyle', s); applySubStyle(); menuSubs(); } });
     secs.push({ label: 'Stijl', chips: ['Wit', 'Geel', 'Zwart vlak'], sel: s.style, pick: function (i) { s.style = i; Store.set('subStyle', s); applySubStyle(); menuSubs(); } });
     menu('Ondertitels', secs);

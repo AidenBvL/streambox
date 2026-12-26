@@ -14,6 +14,7 @@ function copyDir(a, b) {
 fs.rmSync(out, { recursive: true, force: true });
 copyDir(path.join(root, 'mobile'), out);
 fs.copyFileSync(path.join(root, 'tizen', 'js', 'api.js'), path.join(out, 'js', 'api.js'));
+fs.copyFileSync(path.join(root, 'tizen', 'js', 'subs.js'), path.join(out, 'js', 'subs.js'));
 fs.copyFileSync(path.join(root, 'tizen', 'js', 'storage.js'), path.join(out, 'js', 'storage.js'));
 fs.copyFileSync(path.join(__dirname, 'desktop.js'), path.join(out, 'js', 'desktop.js'));
 fs.copyFileSync(path.join(__dirname, 'desktop.css'), path.join(out, 'css', 'desktop.css'));

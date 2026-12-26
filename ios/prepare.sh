@@ -5,5 +5,5 @@ cd "$(dirname "$0")/.."
 rm -rf ios/web
 mkdir -p ios/web
 cp -R mobile/. ios/web/
-cp tizen/js/api.js tizen/js/storage.js ios/web/js/
+cp tizen/js/api.js tizen/js/storage.js tizen/js/subs.js ios/web/js/
 echo "ios/web klaar"
