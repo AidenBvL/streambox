@@ -2,9 +2,12 @@
 
 IPTV-app voor **Samsung (Tizen)** en **Android TV** (bijv. Sony Bravia), met dezelfde schermen op beide.
 
-- Live TV, **TV-gids (EPG)**, Films, Series, zoeken in alle categorieën
+- Live TV, **TV-gids (EPG)**, Films, Series, zoeken in alle categorieën of alleen in de geopende categorie
 - Kijkgeschiedenis, verder kijken, gezien-vinkjes, favorieten
 - Speler met vorige/volgende aflevering, ondertiteling (taal, vertraging, opmaak), audiospoor, beeldverhouding, slaaptimer
+- Tijdelijke ondertitels van internet bij films en series (de titel gaat dan naar de openbare diensten van Stremio); ze verdwijnen zodra je stopt met kijken
+- Ondertitels zonder taal: de tv herkent de taal aan de tekst
+- iPhone: eigen afstandsbediening voor de Chromecast, met volume
 - Xtream Codes of M3U (met XMLTV-gids via `url-tvg`)
 
 ## Mappen
